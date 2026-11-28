@@ -12,6 +12,13 @@ import {
 } from '../types';
 import { storage } from '../services/storage';
 import {
+  generateAll64Stands,
+  getStandPrice,
+  isStandOccupiedStatus,
+  isValidStandCode,
+  normalizeStandCode,
+} from '../services/standEngine';
+import {
   X,
   Plus,
   Edit2,
@@ -334,17 +341,24 @@ export const StandCrudModal: React.FC<StandModalProps> = ({
   adminId,
   onSaved,
 }) => {
-  const [standCode, setStandCode] = useState('01');
+  const standConfig = storage.getStandConfig();
+  const all64Stands = generateAll64Stands(standConfig);
+  const eventRegistrations = storage.getRegistrations(eventId);
+
+  const [standCode, setStandCode] = useState('A');
   const [memberId, setMemberId] = useState(members[0]?.member_id || '');
-  const [standPrice, setStandPrice] = useState(50000);
+  const [standPrice, setStandPrice] = useState(standConfig.kategori_1_price);
   const [regStatus, setRegStatus] = useState<EventRegistration['registration_status']>('CONFIRMED');
   const [paymentStatus, setPaymentStatus] = useState<EventRegistration['payment_status']>('PAID');
   const [checkInStatus, setCheckInStatus] = useState<EventRegistration['check_in_status']>('NOT_CHECKED_IN');
   const [notes, setNotes] = useState('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    setErrorMsg(null);
     if (standToEdit) {
-      setStandCode(standToEdit.stand_code);
+      const normalized = normalizeStandCode(standToEdit.stand_code);
+      setStandCode(isValidStandCode(normalized) ? normalized : 'A');
       setMemberId(standToEdit.member_id);
       setStandPrice(standToEdit.stand_price);
       setRegStatus(standToEdit.registration_status);
@@ -352,25 +366,50 @@ export const StandCrudModal: React.FC<StandModalProps> = ({
       setCheckInStatus(standToEdit.check_in_status);
       setNotes(standToEdit.notes || '');
     } else {
-      setStandCode('01');
+      const occupiedSet = new Set(
+        eventRegistrations
+          .filter((r) => isStandOccupiedStatus(r.registration_status))
+          .map((r) => normalizeStandCode(r.stand_code))
+      );
+      const firstFree = all64Stands.find((s) => !occupiedSet.has(s.stand_code)) || all64Stands[0];
+      setStandCode(firstFree.stand_code);
       setMemberId(members[0]?.member_id || '');
-      setStandPrice(50000);
+      setStandPrice(firstFree.participation_price);
       setRegStatus('CONFIRMED');
       setPaymentStatus('PAID');
       setCheckInStatus('NOT_CHECKED_IN');
-      setNotes('Penetapan langsung oleh Super Admin');
+      setNotes('Penetapan langsung oleh Admin');
     }
   }, [standToEdit, isOpen, members]);
 
   if (!isOpen) return null;
 
+  const handleStandCodeChange = (nextCode: string) => {
+    const clean = normalizeStandCode(nextCode);
+    setStandCode(clean);
+    setErrorMsg(null);
+    if (isValidStandCode(clean)) {
+      setStandPrice(getStandPrice(clean, standConfig));
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg(null);
+    const cleanCode = normalizeStandCode(standCode);
+
+    if (!isValidStandCode(cleanCode)) {
+      setErrorMsg(
+        `Kode stand "${standCode}" tidak valid. Hanya 64 lokasi resmi (A-J, 1-43, 44-54) yang diperbolehkan.`
+      );
+      return;
+    }
+
     if (standToEdit) {
       const ok = storage.updateRegistration(
         standToEdit.registration_id,
         {
-          stand_code: String(standCode || '').toUpperCase(),
+          stand_code: cleanCode,
           member_id: memberId,
           stand_price: standPrice,
           registration_status: regStatus,
@@ -381,14 +420,16 @@ export const StandCrudModal: React.FC<StandModalProps> = ({
         adminId
       );
       if (ok) {
-        onSaved(`Data stand ${standCode} berhasil diperbarui.`);
+        onSaved(`Data stand ${cleanCode} berhasil diperbarui.`);
         onClose();
+      } else {
+        setErrorMsg(`Stand ${cleanCode} sudah ditempati tenant lain pada event ini atau kode stand tidak valid.`);
       }
     } else {
       const res = storage.assignStandManual(
         {
           eventId,
-          standCode: String(standCode || '').toUpperCase(),
+          standCode: cleanCode,
           memberId,
           standPrice,
           registrationStatus: regStatus,
@@ -402,9 +443,19 @@ export const StandCrudModal: React.FC<StandModalProps> = ({
         onSaved(res.message);
         onClose();
       } else {
-        alert(res.message);
+        setErrorMsg(res.message);
       }
     }
+  };
+
+  const getStandOptionLabel = (code: string, price: number) => {
+    const taken = eventRegistrations.find(
+      (r) =>
+        r.registration_id !== standToEdit?.registration_id &&
+        normalizeStandCode(r.stand_code) === code &&
+        isStandOccupiedStatus(r.registration_status)
+    );
+    return `Stand ${code} — Rp${price.toLocaleString('id-ID')}${taken ? ' (TERISI)' : ''}`;
   };
 
   return (
@@ -422,7 +473,7 @@ export const StandCrudModal: React.FC<StandModalProps> = ({
               <h3 className="font-black text-slate-900 text-base">
                 {standToEdit ? `Ubah Alokasi Stand ${standToEdit.stand_code}` : 'Alokasikan Stand 64 Manual'}
               </h3>
-              <p className="text-xs text-slate-500">Event Banuarasa Weekend Market</p>
+              <p className="text-xs text-slate-500">Event Banuarasa Weekend Market (64 Lokasi Resmi)</p>
             </div>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">
@@ -430,17 +481,50 @@ export const StandCrudModal: React.FC<StandModalProps> = ({
           </button>
         </div>
 
+        {errorMsg && (
+          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs font-semibold flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Nomor / Kode Stand *</label>
-            <input
-              type="text"
+            <label className="block font-bold text-slate-700 mb-1">Pilih Stand (64 Lokasi Resmi) *</label>
+            <select
               required
               value={standCode}
-              onChange={(e) => setStandCode(e.target.value)}
-              placeholder="01-64 / A-J"
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold font-mono uppercase"
-            />
+              onChange={(e) => handleStandCodeChange(e.target.value)}
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+            >
+              <optgroup label="Kategori 1 (A - J • 10 Stand)">
+                {all64Stands
+                  .filter((s) => s.stand_category === 'KATEGORI_1')
+                  .map((s) => (
+                    <option key={s.stand_id} value={s.stand_code}>
+                      {getStandOptionLabel(s.stand_code, s.participation_price)}
+                    </option>
+                  ))}
+              </optgroup>
+              <optgroup label="Kategori 2 (1 - 43 • 43 Stand)">
+                {all64Stands
+                  .filter((s) => s.stand_category === 'KATEGORI_2')
+                  .map((s) => (
+                    <option key={s.stand_id} value={s.stand_code}>
+                      {getStandOptionLabel(s.stand_code, s.participation_price)}
+                    </option>
+                  ))}
+              </optgroup>
+              <optgroup label="Kategori 3 (44 - 54 • 11 Stand)">
+                {all64Stands
+                  .filter((s) => s.stand_category === 'KATEGORI_3')
+                  .map((s) => (
+                    <option key={s.stand_id} value={s.stand_code}>
+                      {getStandOptionLabel(s.stand_code, s.participation_price)}
+                    </option>
+                  ))}
+              </optgroup>
+            </select>
           </div>
 
           <div>
@@ -450,8 +534,8 @@ export const StandCrudModal: React.FC<StandModalProps> = ({
               onChange={(e) => setMemberId(e.target.value)}
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-medium"
             >
-              {members.map((m) => (
-                <option key={m.member_id} value={m.member_id}>
+              {members.map((m, idx) => (
+                <option key={`${m.member_id}-${idx}`} value={m.member_id}>
                   {m.nama_usaha} ({m.nama_lengkap})
                 </option>
               ))}
@@ -462,6 +546,7 @@ export const StandCrudModal: React.FC<StandModalProps> = ({
             <label className="block font-bold text-slate-700 mb-1">Tarif Partisipasi (Rp) *</label>
             <input
               type="number"
+              min={0}
               required
               value={standPrice}
               onChange={(e) => setStandPrice(Number(e.target.value))}
@@ -651,8 +736,8 @@ export const PaymentCrudModal: React.FC<PaymentModalProps> = ({
               onChange={(e) => setMemberId(e.target.value)}
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-medium"
             >
-              {members.map((m) => (
-                <option key={m.member_id} value={m.member_id}>
+              {members.map((m, idx) => (
+                <option key={`${m.member_id}-${idx}`} value={m.member_id}>
                   {m.nama_usaha} ({m.nama_lengkap})
                 </option>
               ))}
@@ -857,8 +942,8 @@ export const SavingCrudModal: React.FC<SavingModalProps> = ({
               onChange={(e) => setMemberId(e.target.value)}
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-medium"
             >
-              {members.map((m) => (
-                <option key={m.member_id} value={m.member_id}>
+              {members.map((m, idx) => (
+                <option key={`${m.member_id}-${idx}`} value={m.member_id}>
                   {m.nama_lengkap} ({m.nama_usaha})
                 </option>
               ))}
@@ -967,7 +1052,7 @@ export const SalesReportCrudModal: React.FC<SalesReportModalProps> = ({
   onSaved,
 }) => {
   const [memberId, setMemberId] = useState(members[0]?.member_id || '');
-  const [registrationId, setRegistrationId] = useState('Stand 01');
+  const [registrationId, setRegistrationId] = useState('Stand A');
   const [grossSales, setGrossSales] = useState(1500000);
   const [cost, setCost] = useState(700000);
   const [itemsSold, setItemsSold] = useState(45);
@@ -983,7 +1068,7 @@ export const SalesReportCrudModal: React.FC<SalesReportModalProps> = ({
       setNotes(salesToEdit.notes || '');
     } else {
       setMemberId(members[0]?.member_id || '');
-      setRegistrationId('Stand 01');
+      setRegistrationId('Stand A');
       setGrossSales(1500000);
       setCost(700000);
       setItemsSold(45);
@@ -1065,8 +1150,8 @@ export const SalesReportCrudModal: React.FC<SalesReportModalProps> = ({
               onChange={(e) => setMemberId(e.target.value)}
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-medium"
             >
-              {members.map((m) => (
-                <option key={m.member_id} value={m.member_id}>
+              {members.map((m, idx) => (
+                <option key={`${m.member_id}-${idx}`} value={m.member_id}>
                   {m.nama_usaha} ({m.nama_lengkap})
                 </option>
               ))}
@@ -1080,7 +1165,7 @@ export const SalesReportCrudModal: React.FC<SalesReportModalProps> = ({
               required
               value={registrationId}
               onChange={(e) => setRegistrationId(e.target.value)}
-              placeholder="Stand 01"
+              placeholder="Stand A / Stand 1"
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
             />
           </div>

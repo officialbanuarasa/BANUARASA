@@ -23,6 +23,7 @@ import {
   MemberCardDesignConfig,
   KoperasiConfig,
   MemberProductAd,
+  StandConfig,
 } from '../types';
 import { BANUARASA_ASSETS, BARA_ASSETS } from '../assets/baraAssets';
 import {
@@ -40,13 +41,19 @@ import {
   INITIAL_SPONSORS,
   INITIAL_PRODUCT_ADS,
   INITIAL_AUDIT_LOGS,
-  SUPER_ADMIN_ACCOUNT,
-  MEMBER_DEFAULT_PASSWORD,
 } from '../data/initialData';
-import { getStandPrice } from './standEngine';
-import { googleWorkspaceSync, callGoogleAppsScript } from './googleWorkspaceSync';
+import {
+  DEFAULT_STAND_CONFIG,
+  TOTAL_STANDS_COUNT,
+  getStandPrice,
+  isStandOccupiedStatus,
+  isValidStandCode,
+  normalizeStandCode,
+  validateStandConfig,
+} from './standEngine';
+import { googleWorkspaceSync } from './googleWorkspaceSync';
 import { convertGoogleDriveUrl } from '../utils/mediaUtils';
-import { sha256 } from 'js-sha256';
+import { authApi } from './apiClient';
 
 export const DEFAULT_BRANDING_CONFIG: AppBrandingConfig = {
   logoUrl: BANUARASA_ASSETS.logo,
@@ -157,11 +164,11 @@ export const DEFAULT_KOPERASI_CONFIG: KoperasiConfig = {
   simpanan_pokok_cicilan_nominal: 20000,
   simpanan_wajib_nominal: 25000,
   nama_koperasi: 'Koperasi Berau Melangkah Bersama (KBMB)',
-  nama_bank: 'Bank Mandiri',
-  nomor_rekening: '1490030302105',
+  nama_bank: 'Bank Kaltimtara / BSI',
+  nomor_rekening: '001-2345-6789',
   atas_nama_rekening: 'Koperasi Berau Melangkah Bersama',
   nomor_wa_konfirmasi: '6281234567890',
-  catatan_iuran: 'Simpanan Pokok dan Simpanan Wajib mengikuti nominal yang ditetapkan Super Admin. Transfer hanya melalui Bank Mandiri a/n Koperasi Berau Melangkah Bersama.',
+  catatan_iuran: 'Simpanan Pokok Rp100.000 (bisa dicicil). Simpanan Wajib Rp25.000 disetorkan setiap bulan.',
   updated_at: '2026-08-01T00:00:00.000Z',
   updated_by: 'SUPER_ADMIN',
 };
@@ -183,21 +190,21 @@ const STORAGE_KEYS = {
   PRODUCT_ADS: 'kbm_v3_product_ads',
   AUDIT_LOGS: 'kbm_v3_audit_logs',
   NOTIFICATIONS: 'kbm_v3_notifications',
-  ATTENDANCE: 'kbm_v3_attendance',
   CURRENT_USER: 'kbm_v3_current_user_session',
   BRANDING: 'kbm_v3_branding_assets',
   CARD_DESIGN: 'kbm_v3_member_card_design',
   KOPERASI_CONFIG: 'kbm_v3_koperasi_config',
-  SUPER_ADMIN_CUSTOM_PASSWORD: 'kbm_v3_super_admin_custom_pass',
-  SUPER_ADMIN_CUSTOM_HASH: 'kbm_v3_super_admin_custom_hash',
+  STAND_CONFIG: 'kbm_v3_stand_config',
   IS_DUMMY_PURGED: 'kbm_v3_is_dummy_purged',
 };
 
 export const CURRENT_DATA_VERSION = '3.3.0';
 
+const PROTECTED_AUTH_COOKIES = new Set(['banuarasa_session', 'banuarasa_csrf']);
+
 /**
- * Pembersih Cookies dan Session Perangkat
- * Menghapus seluruh cookies browser pada path root dan domain untuk mencegah caching usang
+ * Pembersih Cookies dan Cache Usang Perangkat
+ * Tetap melindungi cookie keamanan autentikasi & CSRF aktif.
  */
 export function clearAllBrowserCookies(): void {
   if (typeof document === 'undefined') return;
@@ -206,7 +213,7 @@ export function clearAllBrowserCookies(): void {
     for (const c of cookies) {
       const eqPos = c.indexOf('=');
       const name = eqPos > -1 ? c.substring(0, eqPos).trim() : c.trim();
-      if (name) {
+      if (name && !PROTECTED_AUTH_COOKIES.has(name)) {
         document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;`;
         if (typeof window !== 'undefined' && window.location.hostname) {
           document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain=${window.location.hostname};`;
@@ -270,6 +277,7 @@ class StorageService {
   private persistDebounceTimer: any = null;
   private isHydratingFromServer: boolean = false;
   private lastServerUpdatedAt: string | null = null;
+  private activeSessionUser: AuthUser | null = null;
 
   constructor() {
     // Cross-tab synchronization within the same browser & automatic cache/cookie refresh
@@ -316,10 +324,9 @@ class StorageService {
     try {
       localStorage.setItem(key, JSON.stringify(value));
       this.notify();
-      // Google Sheets is the source of truth. Do NOT push the entire local
-      // snapshot automatically: a stale local cache can recreate rows that
-      // were intentionally deleted directly in Google Sheets.
-      // Individual CRUD operations sync their own changed row instead.
+      if (!skipServerPersist && !this.isHydratingFromServer) {
+        this.debouncedPersistToServer();
+      }
     } catch (e) {
       console.error('Storage error', e);
     }
@@ -335,95 +342,47 @@ class StorageService {
     }, 400);
   }
 
-  /**
-   * @deprecated Full-state snapshot sync is intentionally disabled.
-   *
-   * The old implementation sent the complete localStorage snapshot to
-   * batchSync. If a row was deleted directly in Google Sheets, an older
-   * browser cache still contained that row and batchSync recreated it.
-   *
-   * Writes must happen through the individual CRUD sync methods, while
-   * reads are refreshed from Google Sheets by syncFromGoogleSheets().
-   */
   async persistToServer(): Promise<boolean> {
-    return true;
-  }
-
-  /**
-   * Pull the current database state from Google Sheets and replace the
-   * corresponding local cache, including EMPTY arrays.
-   *
-   * Replacing empty arrays is important: an empty sheet means the user
-   * really deleted all rows; it must not be ignored as "no update".
-   */
-  async syncFromGoogleSheets(): Promise<{ updated: boolean; count?: number }> {
     try {
-      const response = await googleWorkspaceSync.fetchAllDataFromGas();
-      if (!response.success || !response.data || typeof response.data !== 'object') {
-        return { updated: false };
-      }
+      const payload = {
+        events: this.getEvents(),
+        branding: this.getBrandingConfig(),
+        cardDesign: this.getMemberCardDesign(),
+        members: this.getMembers().filter((m) => !OBSOLETE_DUMMY_BRANDS.has(m?.nama_usaha)),
+        registrations: this.getRegistrations(),
+        payments: this.getPayments(),
+        savings: this.getSavings(),
+        salesReports: this.getSalesReports(),
+        products: this.getProducts(),
+        documents: this.getDocuments(),
+        announcements: this.getAnnouncements(),
+        notifications: this.getNotifications(),
+        auditLogs: this.getAuditLogs(),
+        news: this.getItem(STORAGE_KEYS.NEWS, INITIAL_NEWS),
+        gallery: this.getItem(STORAGE_KEYS.GALLERY, INITIAL_GALLERY),
+        sponsors: this.getItem(STORAGE_KEYS.SPONSORS, INITIAL_SPONSORS),
+        standConfig: this.getStandConfig(),
+        gasUrl: localStorage.getItem('kbm_gas_web_app_url_v3') || '',
+        updatedAt: new Date().toISOString(),
+      };
 
-      const data: any = response.data;
-      const collections: Array<[string, any]> = [
-        [STORAGE_KEYS.MEMBERS, data.members],
-        [STORAGE_KEYS.REGISTRATIONS, data.registrations],
-        [STORAGE_KEYS.PAYMENTS, data.payments],
-        [STORAGE_KEYS.SAVINGS, data.savings],
-        [STORAGE_KEYS.SALES_REPORTS, data.salesReports],
-        [STORAGE_KEYS.DOCUMENTS, data.documents],
-        [STORAGE_KEYS.PRODUCTS, data.products],
-        [STORAGE_KEYS.EVENTS, data.events],
-        [STORAGE_KEYS.AUDIT_LOGS, data.auditLogs],
-        [STORAGE_KEYS.ATTENDANCE, data.attendance],
-      ];
+      const res = await fetch('/api/app-state', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
 
-      let count = 0;
-      this.isHydratingFromServer = true;
-      try {
-        collections.forEach(([key, value]) => {
-          if (!Array.isArray(value)) return;
-          let normalized = value;
-
-          if (key === STORAGE_KEYS.MEMBERS) {
-            normalized = value.filter((m: any) => !OBSOLETE_DUMMY_BRANDS.has(m?.nama_usaha));
-          }
-          if (key === STORAGE_KEYS.REGISTRATIONS) {
-            normalized = value.map((r: any) => ({
-              ...r,
-              stand_code: String(r?.stand_code ?? '').trim(),
-            }));
-          }
-
-          localStorage.setItem(key, JSON.stringify(normalized));
-          count += normalized.length;
-        });
-
-        if (data.koperasiConfig && typeof data.koperasiConfig === 'object') {
-          const normalizedConfig: KoperasiConfig = {
-            ...DEFAULT_KOPERASI_CONFIG,
-            ...data.koperasiConfig,
-            nama_bank: 'Bank Mandiri',
-            nomor_rekening: '1490030302105',
-            atas_nama_rekening: 'Koperasi Berau Melangkah Bersama',
-          };
-          localStorage.setItem(STORAGE_KEYS.KOPERASI_CONFIG, JSON.stringify(normalizedConfig));
+      if (res.ok) {
+        const json = await res.json();
+        if (json.updatedAt) {
+          this.lastServerUpdatedAt = json.updatedAt;
         }
-
-        if (data.gasUrl && typeof data.gasUrl === 'string' && data.gasUrl.trim()) {
-          localStorage.setItem('kbm_gas_web_app_url_v3', data.gasUrl.trim());
-        }
-      } finally {
-        this.isHydratingFromServer = false;
+        return true;
       }
-
-      this.syncCurrentUserWithMemberProfile();
-      this.notify();
-
-      return { updated: true, count };
+      return false;
     } catch (err) {
-      this.isHydratingFromServer = false;
-      console.warn('[StorageService] Google Sheets pull failed:', err);
-      return { updated: false };
+      console.warn('[StorageService] Persist to server network error:', err);
+      return false;
     }
   }
 
@@ -473,16 +432,6 @@ class StorageService {
 
       if (Array.isArray(serverData.events) && serverData.events.length > 0) {
         localStorage.setItem(STORAGE_KEYS.EVENTS, JSON.stringify(serverData.events));
-        hasChanges = true;
-      }
-      if (serverData.koperasiConfig && typeof serverData.koperasiConfig === 'object') {
-        localStorage.setItem(STORAGE_KEYS.KOPERASI_CONFIG, JSON.stringify({
-          ...DEFAULT_KOPERASI_CONFIG,
-          ...serverData.koperasiConfig,
-          nama_bank: 'Bank Mandiri',
-          nomor_rekening: '1490030302105',
-          atas_nama_rekening: 'Koperasi Berau Melangkah Bersama',
-        }));
         hasChanges = true;
       }
       if (serverData.branding && typeof serverData.branding === 'object') {
@@ -541,10 +490,6 @@ class StorageService {
         localStorage.setItem(STORAGE_KEYS.AUDIT_LOGS, JSON.stringify(serverData.auditLogs));
         hasChanges = true;
       }
-      if (Array.isArray(serverData.attendance)) {
-        localStorage.setItem(STORAGE_KEYS.ATTENDANCE, JSON.stringify(serverData.attendance));
-        hasChanges = true;
-      }
       if (Array.isArray(serverData.news) && serverData.news.length > 0) {
         localStorage.setItem(STORAGE_KEYS.NEWS, JSON.stringify(serverData.news));
         hasChanges = true;
@@ -556,6 +501,13 @@ class StorageService {
       if (Array.isArray(serverData.sponsors) && serverData.sponsors.length > 0) {
         localStorage.setItem(STORAGE_KEYS.SPONSORS, JSON.stringify(serverData.sponsors));
         hasChanges = true;
+      }
+      if (serverData.standConfig && typeof serverData.standConfig === 'object') {
+        const validated = validateStandConfig(serverData.standConfig);
+        if (validated.valid && validated.normalized) {
+          localStorage.setItem(STORAGE_KEYS.STAND_CONFIG, JSON.stringify(validated.normalized));
+          hasChanges = true;
+        }
       }
       if (serverData.gasUrl && typeof serverData.gasUrl === 'string' && serverData.gasUrl.trim()) {
         localStorage.setItem('kbm_gas_web_app_url_v3', serverData.gasUrl.trim());
@@ -634,7 +586,6 @@ class StorageService {
       if (!localStorage.getItem(STORAGE_KEYS.GALLERY)) this.setItem(STORAGE_KEYS.GALLERY, INITIAL_GALLERY, true);
       if (!localStorage.getItem(STORAGE_KEYS.SPONSORS)) this.setItem(STORAGE_KEYS.SPONSORS, INITIAL_SPONSORS, true);
       if (!localStorage.getItem(STORAGE_KEYS.AUDIT_LOGS)) this.setItem(STORAGE_KEYS.AUDIT_LOGS, INITIAL_AUDIT_LOGS, true);
-      this.setItem(STORAGE_KEYS.ATTENDANCE, [], true);
 
       this.syncCurrentUserWithMemberProfile();
     } else if (!storedVersion) {
@@ -654,11 +605,13 @@ class StorageService {
       this.setItem(STORAGE_KEYS.VERSION, CURRENT_DATA_VERSION, true);
     }
 
-    // IMPORTANT: Google Spreadsheet synchronization is MANUAL ONLY.
-    // Do not pull from Apps Script during constructor/init; this avoids
-    // overwriting the local session before the user explicitly refreshes.
     this.cleanExpiredReservations();
     this.syncCurrentUserWithMemberProfile();
+
+    // Segera lakukan sinkronisasi dengan server agar seluruh gawai memperoleh data terkini
+    this.syncWithServer(true).then(() => {
+      this.syncCurrentUserWithMemberProfile();
+    });
   }
 
   // Fungsi utilitas untuk membersihkan cookies & cache perangkat secara manual/otomatis
@@ -667,7 +620,7 @@ class StorageService {
     this.setItem(STORAGE_KEYS.MEMBERS, INITIAL_MEMBERS, true);
     this.setItem(STORAGE_KEYS.VERSION, CURRENT_DATA_VERSION, true);
     this.syncCurrentUserWithMemberProfile();
-    this.syncFromGoogleSheets().then(() => {
+    this.syncWithServer(true).then(() => {
       this.syncCurrentUserWithMemberProfile();
       this.notify();
     });
@@ -677,221 +630,53 @@ class StorageService {
     };
   }
 
-  // --- Authentication & Session Management ---
+  // --- Authentication & Secure Session Management (HttpOnly Cookie + Memory Only) ---
   getCurrentUser(): AuthUser | null {
-    return this.getItem<AuthUser | null>(STORAGE_KEYS.CURRENT_USER, null);
+    return this.activeSessionUser;
   }
 
   setCurrentUser(user: AuthUser | null): void {
-    if (user) {
-      this.setItem(STORAGE_KEYS.CURRENT_USER, user);
-    } else {
+    this.activeSessionUser = user;
+    // Ensure legacy localStorage session/token artifacts never persist
+    try {
+      localStorage.removeItem('kbm_v3_server_auth_token');
       localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+      localStorage.removeItem('kbm_v3_super_admin_custom_pass');
+      localStorage.removeItem('kbm_v3_super_admin_custom_hash');
+    } catch {
+      // ignore
+    }
+    this.notify();
+  }
+
+  async hydrateAuthSession(): Promise<AuthUser | null> {
+    try {
+      const res = await authApi.me();
+      if (res.success && res.user) {
+        this.activeSessionUser = res.user;
+        this.notify();
+        return res.user;
+      }
+      this.activeSessionUser = null;
       this.notify();
+      return null;
+    } catch {
+      return null;
     }
   }
 
-  login(identifier: string, password: string): { success: boolean; message: string; user?: AuthUser } {
-    const trimmedId = identifier.trim().toLowerCase();
-    const trimmedPass = password.trim();
-    const hashedPass = sha256(trimmedPass).toLowerCase();
-
-    // 1. Check Super Admin
-    const isSuperAdminIdentifier =
-      trimmedId === SUPER_ADMIN_ACCOUNT.username.toLowerCase() ||
-      trimmedId === SUPER_ADMIN_ACCOUNT.email.toLowerCase() ||
-      trimmedId === 'admin@banuarasa.id' ||
-      trimmedId === 'admin@koperasiberau.id' ||
-      trimmedId === 'mbr-0000' ||
-      trimmedId === 'kbmb-2026-000' ||
-      trimmedId === 'superadmin' ||
-      trimmedId === 'admin';
-
-    if (isSuperAdminIdentifier) {
-      const customSuperPass = this.getItem<string | null>(STORAGE_KEYS.SUPER_ADMIN_CUSTOM_PASSWORD, null);
-      const customSuperHash = this.getItem<string | null>(STORAGE_KEYS.SUPER_ADMIN_CUSTOM_HASH, null);
-
-      const isSuperPassValid =
-        (customSuperPass && trimmedPass === customSuperPass) ||
-        (customSuperHash && hashedPass === customSuperHash) ||
-        trimmedPass === SUPER_ADMIN_ACCOUNT.password ||
-        trimmedPass === 'admin123' ||
-        trimmedPass === 'admin' ||
-        hashedPass === '3eb3fe66b31e3b4d10fa70b5cad49c7112294af6ae4e476a1c405155c';
-
-      if (isSuperPassValid) {
-        const superAdminUser: AuthUser = {
-          id: SUPER_ADMIN_ACCOUNT.id,
-          username: SUPER_ADMIN_ACCOUNT.username,
-          name: SUPER_ADMIN_ACCOUNT.nama_lengkap,
-          role: 'SUPER_ADMIN',
-          email: SUPER_ADMIN_ACCOUNT.email,
-          foto_profil_url: SUPER_ADMIN_ACCOUNT.foto_profil_url,
-        };
-        this.setCurrentUser(superAdminUser);
-        this.logAudit({
-          user_id: SUPER_ADMIN_ACCOUNT.id,
-          user_role: 'SUPER_ADMIN',
-          action: 'USER_LOGIN',
-          module: 'AUTH',
-          reference_id: SUPER_ADMIN_ACCOUNT.id,
-          description: 'Super Admin login berhasil ke dashboard manajemen',
-          result: 'SUCCESS',
-        });
-        return { success: true, message: 'Selamat datang, Super Admin!', user: superAdminUser };
-      } else {
-        return { success: false, message: 'Kata sandi Master Super Admin yang Anda masukkan salah.' };
-      }
-    }
-
-    // 1b. Check Admin Koperasi & Admin Event
-    const isAdminKoperasiIdentifier =
-      trimmedId === 'adminkoperasi' ||
-      trimmedId === 'admin_koperasi' ||
-      trimmedId === 'admin.koperasi@koperasiberau.id' ||
-      trimmedId === 'adm-kop-01';
-
-    if (isAdminKoperasiIdentifier) {
-      const isAdminPassValid =
-        trimmedPass === 'admin123' ||
-        trimmedPass === '123456' ||
-        trimmedPass === 'admin' ||
-        hashedPass === '3eb3fe66b31e3b4d10fa70b5cad49c7112294af6ae4e476a1c405155c';
-
-      if (isAdminPassValid) {
-        const adminKopUser: AuthUser = {
-          id: 'ADM-KOP-01',
-          username: 'adminkoperasi',
-          name: 'Admin Koperasi KBMB',
-          role: 'ADMIN_KOPERASI',
-          email: 'admin.koperasi@koperasiberau.id',
-          foto_profil_url: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=120&auto=format&fit=crop&q=80',
-        };
-        this.setCurrentUser(adminKopUser);
-        this.logAudit({
-          user_id: adminKopUser.id,
-          user_role: 'ADMIN_KOPERASI',
-          action: 'USER_LOGIN',
-          module: 'AUTH',
-          reference_id: adminKopUser.id,
-          description: 'Admin Koperasi login berhasil ke dashboard manajemen',
-          result: 'SUCCESS',
-        });
-        return { success: true, message: 'Selamat datang, Admin Koperasi!', user: adminKopUser };
-      } else {
-        return { success: false, message: 'Kata sandi Admin Koperasi salah.' };
-      }
-    }
-
-    const isAdminEventIdentifier =
-      trimmedId === 'adminevent' ||
-      trimmedId === 'admin_event' ||
-      trimmedId === 'admin.event@koperasiberau.id' ||
-      trimmedId === 'adm-event-01';
-
-    if (isAdminEventIdentifier) {
-      const isEventPassValid =
-        trimmedPass === 'admin123' ||
-        trimmedPass === '123456' ||
-        trimmedPass === 'admin' ||
-        hashedPass === '3eb3fe66b31e3b4d10fa70b5cad49c7112294af6ae4e476a1c405155c';
-
-      if (isEventPassValid) {
-        const adminEventUser: AuthUser = {
-          id: 'ADM-EVENT-01',
-          username: 'adminevent',
-          name: 'Admin Event Pasar Banuarasa',
-          role: 'ADMIN_EVENT',
-          email: 'admin.event@koperasiberau.id',
-          foto_profil_url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=120&auto=format&fit=crop&q=80',
-        };
-        this.setCurrentUser(adminEventUser);
-        this.logAudit({
-          user_id: adminEventUser.id,
-          user_role: 'ADMIN_EVENT',
-          action: 'USER_LOGIN',
-          module: 'AUTH',
-          reference_id: adminEventUser.id,
-          description: 'Admin Event login berhasil ke dashboard manajemen',
-          result: 'SUCCESS',
-        });
-        return { success: true, message: 'Selamat datang, Admin Event Pasar!', user: adminEventUser };
-      } else {
-        return { success: false, message: 'Kata sandi Admin Event salah.' };
-      }
-    }
-
-    // 2. Check Member Accounts
-    const members = this.getMembers();
-    const cleanNumber = trimmedId.replace(/[^0-9]/g, '');
-    const member = members.find((m) => {
-      const mEmail = String(m.email || '').toLowerCase();
-      const mId = String(m.member_id || '').toLowerCase();
-      const mNomor = String(m.nomor_anggota || '').toLowerCase();
-      const mPhone = String(m.whatsapp || m.nomor_hp || '').replace(/[^0-9]/g, '');
-      return (
-        mEmail === trimmedId ||
-        mId === trimmedId ||
-        mNomor === trimmedId ||
-        (cleanNumber.length > 5 && mPhone.includes(cleanNumber))
-      );
-    });
-
-    if (member) {
-      const memberNik = String(member.nik || '');
-      const memberPhone = String(member.nomor_hp || member.whatsapp || '');
-      const memberPassHash = String(member.password_hash || '').toLowerCase();
-      const memberPlainPass = String(member.password || '');
-
-      // Check if password matches:
-      // a) Password hash (SHA-256) matches
-      // b) Plaintext custom password matches (e.g. Dahlia111111, iriyanti78)
-      // c) Default PIN / password '123456' or MEMBER_DEFAULT_PASSWORD
-      // d) Last 6 digits of Phone number or NIK
-      const isPasswordValid =
-        (memberPassHash && hashedPass === memberPassHash) ||
-        (memberPlainPass && trimmedPass === memberPlainPass) ||
-        trimmedPass === MEMBER_DEFAULT_PASSWORD ||
-        trimmedPass === '123456' ||
-        (memberNik.length >= 6 && trimmedPass === memberNik.slice(-6)) ||
-        (memberPhone.length >= 6 && trimmedPass === memberPhone.slice(-6));
-
-      if (isPasswordValid) {
-        const memberUser: AuthUser = {
-          id: member.member_id,
-          username: member.email,
-          name: member.nama_lengkap,
-          role: 'MEMBER',
-          member_id: member.member_id,
-          email: member.email,
-          foto_profil_url: member.foto_profil_url,
-          nomor_anggota: member.nomor_anggota,
-          nama_usaha: member.nama_usaha,
-        };
-        this.setCurrentUser(memberUser);
-        this.logAudit({
-          user_id: member.member_id,
-          user_role: 'MEMBER',
-          action: 'USER_LOGIN',
-          module: 'AUTH',
-          reference_id: member.member_id,
-          description: `Anggota ${member.nama_lengkap} (${member.nomor_anggota}) berhasil masuk`,
-          result: 'SUCCESS',
-        });
-        return { success: true, message: `Selamat datang, ${member.nama_lengkap}!`, user: memberUser };
-      } else {
-        return { success: false, message: 'Kata sandi / PIN yang Anda masukkan salah.' };
-      }
-    }
-
+  login(): { success: boolean; message: string; user?: AuthUser } {
     return {
       success: false,
-      message: 'Akun tidak ditemukan. Periksa kembali email / nomor anggota / WhatsApp Anda, atau hubungi pengurus koperasi.',
+      message: 'Autentikasi kata sandi lokal telah dinonaktifkan. Silakan masuk melalui verifikasi Email OTP.',
     };
   }
 
   logout(): void {
-    const user = this.getCurrentUser();
+    const user = this.activeSessionUser;
+    if (typeof fetch !== 'undefined') {
+      authApi.logout().catch(() => {});
+    }
     if (user) {
       this.logAudit({
         user_id: user.id,
@@ -906,147 +691,10 @@ class StorageService {
     this.setCurrentUser(null);
   }
 
-  // --- Password Management (Super Admin & Anggota) ---
-  changePassword(params: {
-    targetUserId: string;
-    targetRole?: UserRole;
-    oldPassword?: string;
-    newPassword: string;
-    isSuperAdminReset?: boolean;
-    operatorId?: string;
-  }): { success: boolean; message: string } {
-    const { targetUserId, targetRole, oldPassword, newPassword, isSuperAdminReset, operatorId } = params;
-    const trimmedNew = (newPassword || '').trim();
-    if (trimmedNew.length < 6) {
-      return { success: false, message: 'Kata sandi baru minimal harus 6 karakter.' };
-    }
-
-    const hashedNew = sha256(trimmedNew).toLowerCase();
-
-    // 1. Target is Super Admin
-    const isTargetSuperAdmin =
-      targetUserId === SUPER_ADMIN_ACCOUNT.id ||
-      targetRole === 'SUPER_ADMIN' ||
-      targetUserId.toLowerCase() === 'adm-super' ||
-      targetUserId.toLowerCase() === 'superadmin' ||
-      targetUserId.toLowerCase() === SUPER_ADMIN_ACCOUNT.email.toLowerCase();
-
-    if (isTargetSuperAdmin) {
-      if (!isSuperAdminReset) {
-        const trimmedOld = (oldPassword || '').trim();
-        const customSuperPass = this.getItem<string | null>(STORAGE_KEYS.SUPER_ADMIN_CUSTOM_PASSWORD, null);
-        const customSuperHash = this.getItem<string | null>(STORAGE_KEYS.SUPER_ADMIN_CUSTOM_HASH, null);
-        const hashedOld = sha256(trimmedOld).toLowerCase();
-
-        const isOldValid =
-          (customSuperPass && trimmedOld === customSuperPass) ||
-          (customSuperHash && hashedOld === customSuperHash) ||
-          (!customSuperPass &&
-            !customSuperHash &&
-            (trimmedOld === SUPER_ADMIN_ACCOUNT.password ||
-              trimmedOld === 'admin123' ||
-              trimmedOld === 'admin' ||
-              hashedOld === '3eb3fe66b31e3b4d10fa70b5cad49c7112294af6ae4e476a1c405155c'));
-
-        if (!isOldValid) {
-          return { success: false, message: 'Kata sandi lama Super Admin tidak sesuai.' };
-        }
-      }
-
-      this.setItem(STORAGE_KEYS.SUPER_ADMIN_CUSTOM_PASSWORD, trimmedNew);
-      this.setItem(STORAGE_KEYS.SUPER_ADMIN_CUSTOM_HASH, hashedNew);
-
-      this.logAudit({
-        user_id: operatorId || SUPER_ADMIN_ACCOUNT.id,
-        user_role: 'SUPER_ADMIN',
-        action: 'CHANGE_PASSWORD',
-        module: 'AUTH',
-        reference_id: SUPER_ADMIN_ACCOUNT.id,
-        description: 'Kata sandi Master Super Admin berhasil diperbarui',
-        result: 'SUCCESS',
-      });
-
-      return { success: true, message: 'Kata sandi Super Admin berhasil diperbarui dengan aman!' };
-    }
-
-    // 2. Target is Member
-    const members = this.getMembers();
-    const memberIndex = members.findIndex(
-      (m) =>
-        m.member_id === targetUserId ||
-        m.email?.toLowerCase() === targetUserId.toLowerCase() ||
-        m.nomor_anggota?.toLowerCase() === targetUserId.toLowerCase()
-    );
-
-    if (memberIndex === -1) {
-      return { success: false, message: 'Data anggota tidak ditemukan.' };
-    }
-
-    const member = members[memberIndex];
-
-    if (!isSuperAdminReset) {
-      const trimmedOld = (oldPassword || '').trim();
-      const memberNik = String(member.nik || '');
-      const memberPhone = String(member.nomor_hp || member.whatsapp || '');
-      const memberPassHash = String(member.password_hash || '').toLowerCase();
-      const memberPlainPass = String(member.password || '');
-      const hashedOld = sha256(trimmedOld).toLowerCase();
-
-      const isOldValid =
-        (memberPassHash && hashedOld === memberPassHash) ||
-        (memberPlainPass && trimmedOld === memberPlainPass) ||
-        trimmedOld === MEMBER_DEFAULT_PASSWORD ||
-        trimmedOld === '123456' ||
-        (memberNik.length >= 6 && trimmedOld === memberNik.slice(-6)) ||
-        (memberPhone.length >= 6 && trimmedOld === memberPhone.slice(-6));
-
-      if (!isOldValid) {
-        return { success: false, message: 'Kata sandi / PIN lama Anda tidak sesuai.' };
-      }
-    }
-
-    // Update Member with new password & hash
-    const updatedMember: Member = {
-      ...member,
-      password: trimmedNew,
-      password_hash: hashedNew,
-      updated_at: new Date().toISOString(),
-    };
-
-    members[memberIndex] = updatedMember;
-    this.setItem(STORAGE_KEYS.MEMBERS, members);
-
-    // Sync to Google Spreadsheet
-    googleWorkspaceSync.syncRowToSpreadsheet('SHEET_ANGGOTA_KOPERASI', member.member_id, {
-      member_id: member.member_id,
-      nomor_anggota: member.nomor_anggota,
-      nama_lengkap: member.nama_lengkap,
-      nik: member.nik,
-      nama_usaha: member.nama_usaha,
-      kategori_usaha: member.kategori_usaha,
-      whatsapp: member.whatsapp,
-      email: member.email,
-      status: member.status_keanggotaan,
-      tanggal_bergabung: member.tanggal_bergabung,
-    });
-
-    this.logAudit({
-      user_id: operatorId || member.member_id,
-      user_role: isSuperAdminReset ? 'SUPER_ADMIN' : 'MEMBER',
-      action: 'CHANGE_PASSWORD',
-      module: 'AUTH',
-      reference_id: member.member_id,
-      description: isSuperAdminReset
-        ? `Super Admin mereset kata sandi untuk anggota ${member.nama_lengkap} (${member.member_id})`
-        : `Anggota ${member.nama_lengkap} (${member.member_id}) berhasil memperbarui kata sandi pribadinya`,
-      result: 'SUCCESS',
-    });
-
+  changePassword(): { success: boolean; message: string } {
     return {
-      success: true,
-      message: isSuperAdminReset
-        ? `Kata sandi anggota ${member.nama_lengkap} (${member.member_id}) berhasil diperbarui oleh Super Admin!`
-        : 'Kata sandi Anda berhasil diperbarui dengan aman!',
+      success: false,
+      message: 'Akun kini diamankan dengan Email OTP 6 digit satu kali pakai tanpa kata sandi statis.',
     };
   }
 
@@ -1104,27 +752,14 @@ class StorageService {
     }
   }
 
-  saveMember(member: Member): Member {
-    const members=this.getMembers(); const idx=members.findIndex(m=>m.member_id===member.member_id);
-    const now=new Date().toISOString(); const normalized={...member,updated_at:member.updated_at||now,created_at:member.created_at||now};
-    if(idx>=0) members[idx]=normalized; else members.push(normalized);
-    this.setItem(STORAGE_KEYS.MEMBERS,members);
-    googleWorkspaceSync.syncRowToSpreadsheet('SHEET_ANGGOTA_KOPERASI',normalized.member_id,normalized);
-    return normalized;
-  }
-
-  logActivity(action:string,module:string,description:string,referenceId=''): void {
-    this.logAudit({user_id:this.getCurrentUser()?.id||'SYSTEM',user_role:this.getCurrentUser()?.role||'MEMBER',action,module,reference_id:referenceId,description,result:'SUCCESS'});
-  }
-
   // --- Members ---
   getMembers(): Member[] {
-    // Google Spreadsheet adalah sumber data anggota. Jangan lagi menggabungkan
-    // INITIAL_MEMBERS ke data aktif karena baris yang dihapus dari Spreadsheet
-    // akan muncul kembali sebagai data lama/demo.
-    const raw = this.getItem<Member[]>(STORAGE_KEYS.MEMBERS, []);
+    const raw = this.getItem<Member[]>(STORAGE_KEYS.MEMBERS, INITIAL_MEMBERS);
+    const existingIds = new Set(raw.map((m) => String(m.member_id || '').toLowerCase()));
+    const missingInitial = INITIAL_MEMBERS.filter((m) => !existingIds.has(m.member_id.toLowerCase()));
+    const combined = [...raw, ...missingInitial];
 
-    return raw.map((m) => ({
+    return combined.map((m) => ({
       ...m,
       member_id: String(m.member_id || ''),
       nomor_anggota: String(m.nomor_anggota || ''),
@@ -1141,84 +776,6 @@ class StorageService {
 
   getMemberById(id: string): Member | undefined {
     return this.getMembers().find((m) => m.member_id === id);
-  }
-
-  async updateMemberIdentifiers(
-    oldMemberId: string,
-    newMemberId: string,
-    newNomorAnggota: string,
-    adminId?: string
-  ): Promise<{ success: boolean; message: string }> {
-    const oldId = String(oldMemberId || '').trim();
-    const nextId = String(newMemberId || '').trim();
-    const nextNumber = String(newNomorAnggota || '').trim();
-
-    if (!oldId || !nextId || !nextNumber) {
-      return { success: false, message: 'member_id lama, member_id baru, dan nomor_anggota wajib diisi.' };
-    }
-
-    const members = this.getMembers();
-    const targetIndex = members.findIndex((m) => m.member_id === oldId);
-    if (targetIndex === -1) {
-      return { success: false, message: 'Data anggota yang akan diubah tidak ditemukan di cache aplikasi.' };
-    }
-
-    const duplicateId = members.some((m, index) => index !== targetIndex && m.member_id.trim().toUpperCase() === nextId.toUpperCase());
-    if (duplicateId) {
-      return { success: false, message: `member_id ${nextId} sudah digunakan anggota lain.` };
-    }
-
-    const duplicateNumber = members.some((m, index) => index !== targetIndex && m.nomor_anggota.trim().toUpperCase() === nextNumber.toUpperCase());
-    if (duplicateNumber) {
-      return { success: false, message: `nomor_anggota ${nextNumber} sudah digunakan anggota lain.` };
-    }
-
-    const response = await callGoogleAppsScript('updateMemberIdentifiers', {
-      old_member_id: oldId,
-      member_id: nextId,
-      nomor_anggota: nextNumber,
-      admin_id: adminId || 'SUPER_ADMIN',
-    });
-
-    if (!response.success) {
-      return { success: false, message: response.error || response.message || 'Google Spreadsheet menolak perubahan identitas anggota.' };
-    }
-
-    const updatedMember: Member = {
-      ...members[targetIndex],
-      member_id: nextId,
-      nomor_anggota: nextNumber,
-      barcode_value: nextId,
-      qr_value: nextId,
-      updated_at: new Date().toISOString(),
-    };
-    members[targetIndex] = updatedMember;
-    this.setItem(STORAGE_KEYS.MEMBERS, members);
-
-    const currentUser = this.getCurrentUser();
-    if (currentUser?.role === 'MEMBER' && currentUser.member_id === oldId) {
-      this.setCurrentUser({
-        ...currentUser,
-        member_id: nextId,
-        nomor_anggota: nextNumber,
-        name: updatedMember.nama_lengkap,
-      });
-    }
-
-    this.logAudit({
-      user_id: adminId || 'SUPER_ADMIN',
-      user_role: 'SUPER_ADMIN',
-      action: 'UPDATE_MEMBER_IDENTIFIER',
-      module: 'MEMBER',
-      reference_id: nextId,
-      description: `Super Admin mengubah identitas anggota ${updatedMember.nama_lengkap}: ${oldId} → ${nextId}, nomor anggota → ${nextNumber}`,
-      result: 'SUCCESS',
-    });
-
-    return {
-      success: true,
-      message: `Identitas ${updatedMember.nama_lengkap} berhasil diperbarui: ${nextId} / ${nextNumber}.`,
-    };
   }
 
   updateMember(memberId: string, updates: Partial<Member>, adminId?: string): boolean {
@@ -1243,10 +800,8 @@ class StorageService {
       kategori_usaha: members[idx].kategori_usaha,
       whatsapp: members[idx].whatsapp,
       email: members[idx].email,
-      status_keanggotaan: members[idx].status_keanggotaan,
+      status: members[idx].status_keanggotaan,
       tanggal_bergabung: members[idx].tanggal_bergabung,
-      kta_file_id: members[idx].kta_file_id || '', kta_file_url: members[idx].kta_file_url || '',
-      barcode_value: members[idx].barcode_value || members[idx].member_id, qr_value: members[idx].qr_value || members[idx].member_id,
     });
 
     this.logAudit({
@@ -1393,6 +948,43 @@ class StorageService {
     this.persistToServer();
 
     return member;
+  }
+
+  saveMember(member: Member): Member {
+    const normalizedPhoto = member.avatar_url || member.foto_profil_url || '';
+    const normalizedMember: Member = {
+      ...member,
+      foto_profil_url: normalizedPhoto,
+      avatar_url: normalizedPhoto,
+    };
+
+    const existing = this.getMemberById(normalizedMember.member_id);
+    if (existing) {
+      this.updateMember(normalizedMember.member_id, normalizedMember);
+      return this.getMemberById(normalizedMember.member_id) || normalizedMember;
+    }
+
+    const { created_at: _c, updated_at: _u, ...rest } = normalizedMember;
+    return this.createMember(rest);
+  }
+
+  logActivity(
+    action: string,
+    module: string,
+    description: string,
+    referenceId = '-',
+    userRole: UserRole = 'SUPER_ADMIN',
+    userId = 'USR-SYSTEM'
+  ): void {
+    this.logAudit({
+      user_id: userId,
+      user_role: userRole,
+      action,
+      module,
+      reference_id: referenceId,
+      description,
+      result: 'SUCCESS',
+    });
   }
 
   deleteMember(memberId: string, adminId: string): { success: boolean; message: string } {
@@ -1757,7 +1349,7 @@ class StorageService {
     const regs: EventRegistration[] = Array.isArray(rawRegs)
       ? rawRegs.map((r: any) => ({
           ...r,
-          stand_code: String(r?.stand_code ?? '').trim(),
+          stand_code: normalizeStandCode(r?.stand_code),
           registration_id: String(r?.registration_id ?? '').trim(),
           member_id: String(r?.member_id ?? '').trim(),
         }))
@@ -1771,7 +1363,14 @@ class StorageService {
     memberId: string,
     notes?: string
   ): Promise<{ success: boolean; message: string; registration?: EventRegistration }> {
-    const cleanStandCode = String(standCode || '').trim().toUpperCase();
+    const cleanStandCode = normalizeStandCode(standCode);
+    if (!isValidStandCode(cleanStandCode)) {
+      return {
+        success: false,
+        message: `Kode stand "${standCode}" tidak valid. Hanya 64 lokasi resmi (A-J, 1-43, 44-54) yang dapat dipesan.`,
+      };
+    }
+
     const lockAcquired = await this.acquireLock(4000);
     if (!lockAcquired) {
       return {
@@ -1784,17 +1383,17 @@ class StorageService {
       this.cleanExpiredReservations();
       const allRegs = this.getRegistrations(eventId);
 
-      // Check if stand already taken in this event
+      // Check if stand already taken in THIS event (next week's event has a different eventId, so stand is reusable)
       const occupied = allRegs.find(
         (r) =>
-          String(r.stand_code || '').trim().toUpperCase() === cleanStandCode &&
-          ['RESERVED', 'WAITING_PAYMENT', 'PAYMENT_VERIFICATION', 'CONFIRMED'].includes(r.registration_status)
+          normalizeStandCode(r.stand_code) === cleanStandCode &&
+          isStandOccupiedStatus(r.registration_status)
       );
 
       if (occupied) {
         return {
           success: false,
-          message: 'Maaf, stand ini baru saja dipilih anggota lain. Silakan pilih stand lainnya.',
+          message: `Maaf, Stand ${cleanStandCode} pada event ini sudah terisi oleh penyewa lain. Silakan pilih stand lainnya.`,
         };
       }
 
@@ -1812,25 +1411,26 @@ class StorageService {
         };
       }
 
-      // Deterministic price calculation
-      const standPrice = getStandPrice(standCode);
+      // Deterministic price calculation from canonical StandConfig (no fallback for invalid codes)
+      const standConfig = this.getStandConfig();
+      const standPrice = getStandPrice(cleanStandCode, standConfig);
       const now = new Date();
       // Payment deadline is 2 Hours (120 min) from booking
       const deadline = new Date(now.getTime() + 120 * 60 * 1000).toISOString();
-      const registrationId = `REG-${eventId.replace('BWM-', '')}-${standCode}-${Date.now().toString().slice(-4)}`;
+      const registrationId = `REG-${eventId.replace('BWM-', '')}-${cleanStandCode}-${Date.now().toString().slice(-4)}`;
 
       const newRegistration: EventRegistration = {
         registration_id: registrationId,
         event_id: eventId,
         member_id: memberId,
-        stand_code: standCode.toUpperCase(),
+        stand_code: cleanStandCode,
         stand_price: standPrice,
         registration_date: now.toISOString(),
         registration_status: 'WAITING_PAYMENT',
         payment_status: 'UNPAID',
         payment_deadline: deadline,
         check_in_status: 'NOT_CHECKED_IN',
-        notes: notes || `Pendaftaran Stand ${standCode.toUpperCase()} (${memberId})`,
+        notes: notes || `Pendaftaran Stand ${cleanStandCode} (${memberId})`,
         created_at: now.toISOString(),
         updated_at: now.toISOString(),
       };
@@ -1844,7 +1444,7 @@ class StorageService {
         registration_id: registrationId,
         event_id: eventId,
         member_id: memberId,
-        stand_code: standCode.toUpperCase(),
+        stand_code: cleanStandCode,
         stand_price: standPrice,
         registration_status: 'WAITING_PAYMENT',
         payment_status: 'UNPAID',
@@ -1857,15 +1457,15 @@ class StorageService {
         action: 'RESERVE_STAND',
         module: 'STAND',
         reference_id: registrationId,
-        description: `Reservasi Stand ${standCode} (Rp${standPrice.toLocaleString('id-ID')}) untuk Event ${eventId} berhasil tercatat di Google Spreadsheet. Menunggu pembayaran hingga ${new Date(deadline).toLocaleTimeString('id-ID')}`,
+        description: `Reservasi Stand ${cleanStandCode} (Rp${standPrice.toLocaleString('id-ID')}) untuk Event ${eventId} berhasil tercatat di Google Spreadsheet. Menunggu pembayaran hingga ${new Date(deadline).toLocaleTimeString('id-ID')}`,
         result: 'SUCCESS',
       });
 
       const targetMember = this.getMemberById(memberId);
       const memberName = targetMember ? targetMember.nama_lengkap : memberId;
       this.addNotification({
-        title: `Pesanan Stand Baru (${standCode})`,
-        message: `${memberName} telah memesan Stand ${standCode} (${eventId}). Total biaya Rp${standPrice.toLocaleString('id-ID')}.`,
+        title: `Pesanan Stand Baru (${cleanStandCode})`,
+        message: `${memberName} telah memesan Stand ${cleanStandCode} (${eventId}). Total biaya Rp${standPrice.toLocaleString('id-ID')}.`,
         type: 'SUCCESS',
       });
       this.persistToServer();
@@ -1894,26 +1494,39 @@ class StorageService {
     },
     adminId: string
   ): { success: boolean; message: string; registration?: EventRegistration } {
-    const cleanStandCode = String(params.standCode || '').trim().toUpperCase();
+    const cleanStandCode = normalizeStandCode(params.standCode);
+    if (!isValidStandCode(cleanStandCode)) {
+      return {
+        success: false,
+        message: `Kode stand "${params.standCode}" ditolak. Hanya 64 kode stand resmi (A-J, 1-43, 44-54) yang diperbolehkan.`,
+      };
+    }
+
     const allRegs = this.getRegistrations(params.eventId);
     const existing = allRegs.find(
       (r) =>
-        String(r.stand_code || '').trim().toUpperCase() === cleanStandCode &&
-        ['RESERVED', 'WAITING_PAYMENT', 'PAYMENT_VERIFICATION', 'CONFIRMED'].includes(r.registration_status)
+        normalizeStandCode(r.stand_code) === cleanStandCode &&
+        isStandOccupiedStatus(r.registration_status)
     );
     if (existing) {
-      return { success: false, message: `Stand ${params.standCode} sudah terisi oleh ${existing.member_id}.` };
+      return { success: false, message: `Stand ${cleanStandCode} sudah terisi oleh ${existing.member_id} pada event ini.` };
     }
 
-    const price = params.standPrice ?? getStandPrice(params.standCode);
+    const standConfig = this.getStandConfig();
+    const defaultPrice = getStandPrice(cleanStandCode, standConfig);
+    const price =
+      typeof params.standPrice === 'number' && Number.isFinite(params.standPrice) && params.standPrice >= 0
+        ? Math.round(params.standPrice)
+        : defaultPrice;
+
     const now = new Date().toISOString();
-    const registrationId = `REG-${params.eventId.replace('BWM-', '')}-${params.standCode.toUpperCase()}-${Date.now().toString().slice(-4)}`;
+    const registrationId = `REG-${params.eventId.replace('BWM-', '')}-${cleanStandCode}-${Date.now().toString().slice(-4)}`;
 
     const newReg: EventRegistration = {
       registration_id: registrationId,
       event_id: params.eventId,
       member_id: params.memberId,
-      stand_code: params.standCode.toUpperCase(),
+      stand_code: cleanStandCode,
       stand_price: price,
       registration_date: now,
       registration_status: params.registrationStatus || 'CONFIRMED',
@@ -1933,7 +1546,7 @@ class StorageService {
       registration_id: registrationId,
       event_id: params.eventId,
       member_id: params.memberId,
-      stand_code: params.standCode.toUpperCase(),
+      stand_code: cleanStandCode,
       stand_price: price,
       registration_status: newReg.registration_status,
       payment_status: newReg.payment_status,
@@ -1945,11 +1558,11 @@ class StorageService {
       action: 'ADMIN_ASSIGN_STAND',
       module: 'STAND',
       reference_id: registrationId,
-      description: `Super Admin menetapkan Stand ${params.standCode} ke anggota ${params.memberId} (Status: ${newReg.registration_status})`,
+      description: `Super Admin menetapkan Stand ${cleanStandCode} ke anggota ${params.memberId} (Status: ${newReg.registration_status})`,
       result: 'SUCCESS',
     });
 
-    return { success: true, message: `Stand ${params.standCode} berhasil dialokasikan.`, registration: newReg };
+    return { success: true, message: `Stand ${cleanStandCode} berhasil dialokasikan.`, registration: newReg };
   }
 
   updateRegistration(registrationId: string, updates: Partial<EventRegistration>, adminId: string): boolean {
@@ -1957,9 +1570,32 @@ class StorageService {
     const idx = regs.findIndex((r) => r.registration_id === registrationId);
     if (idx === -1) return false;
 
+    const current = regs[idx];
+    const nextStandCode =
+      updates.stand_code !== undefined ? normalizeStandCode(updates.stand_code) : normalizeStandCode(current.stand_code);
+
+    if (!isValidStandCode(nextStandCode)) {
+      return false;
+    }
+
+    const nextStatus = updates.registration_status ?? current.registration_status;
+    if (isStandOccupiedStatus(nextStatus)) {
+      const conflict = regs.find(
+        (r) =>
+          r.registration_id !== registrationId &&
+          r.event_id === (updates.event_id ?? current.event_id) &&
+          normalizeStandCode(r.stand_code) === nextStandCode &&
+          isStandOccupiedStatus(r.registration_status)
+      );
+      if (conflict) {
+        return false;
+      }
+    }
+
     regs[idx] = {
-      ...regs[idx],
+      ...current,
       ...updates,
+      stand_code: nextStandCode,
       updated_at: new Date().toISOString(),
     };
     this.setItem(STORAGE_KEYS.REGISTRATIONS, regs);
@@ -2015,25 +1651,28 @@ class StorageService {
     return memberId ? pays.filter((p) => p.member_id === memberId) : pays;
   }
 
-  async uploadPaymentProof(params: {
+  uploadPaymentProof(params: {
     registration_id?: string;
     member_id: string;
     payment_type: Payment['payment_type'];
     amount: number;
     payment_method: Payment['payment_method'];
     proof_file_url: string;
-    proof_file_id?: string;
     proof_file_name?: string;
-  }): Promise<Payment> {
+  }): Payment {
     const payments = this.getPayments();
     const now = new Date();
     const paymentId = `PAY-${now.toISOString().slice(0, 10).replace(/-/g, '')}-${Date.now().toString().slice(-4)}`;
 
-    // File bukti sudah diunggah oleh PaymentModal. Fungsi ini hanya mencatat
-    // metadata pembayaran agar tidak terjadi upload ganda/fire-and-forget.
-    if (!params.proof_file_id && !params.proof_file_url) {
-      throw new Error('Bukti pembayaran belum memiliki fileId atau URL Drive.');
-    }
+    // Sync payment proof photo to Google Drive
+    const driveFile = googleWorkspaceSync.syncFileToGoogleDrive({
+      fileName: params.proof_file_name || `Bukti_Bayar_${paymentId}_${params.member_id}.jpg`,
+      fileUrl: params.proof_file_url,
+      category: 'BUKTI_PEMBAYARAN',
+      uploadedBy: params.member_id,
+      memberId: params.member_id,
+      referenceId: paymentId,
+    });
 
     const newPayment: Payment = {
       payment_id: paymentId,
@@ -2043,7 +1682,7 @@ class StorageService {
       amount: params.amount,
       payment_method: params.payment_method,
       payment_date: now.toISOString().split('T')[0],
-      proof_file_id: params.proof_file_id || '',
+      proof_file_id: driveFile.fileId,
       proof_file_url: params.proof_file_url,
       verification_status: 'PENDING',
       created_at: now.toISOString(),
@@ -2053,7 +1692,8 @@ class StorageService {
     payments.unshift(newPayment);
     this.setItem(STORAGE_KEYS.PAYMENTS, payments);
 
-    const sheetResult = await googleWorkspaceSync.syncRowToSpreadsheet('SHEET_BUKTI_PEMBAYARAN', paymentId, {
+    // Sync to Google Spreadsheet
+    googleWorkspaceSync.syncRowToSpreadsheet('SHEET_BUKTI_PEMBAYARAN', paymentId, {
       payment_id: paymentId,
       member_id: params.member_id,
       registration_id: params.registration_id || '-',
@@ -2061,18 +1701,9 @@ class StorageService {
       amount: params.amount,
       payment_method: params.payment_method,
       payment_date: newPayment.payment_date,
-      proof_drive_url: params.proof_file_url,
-      proof_file_id: params.proof_file_id || '',
+      proof_drive_url: driveFile.driveUrl,
       verification_status: 'PENDING',
-      created_at: newPayment.created_at,
-      updated_at: newPayment.updated_at,
     });
-
-    if (!sheetResult?.success) {
-      // Jangan menghapus file Drive; simpan lokal agar pengguna tidak kehilangan
-      // transaksi dan tampilkan kegagalan sinkronisasi untuk dapat dicoba ulang.
-      console.warn('[Payment] Gagal sinkron ke Spreadsheet:', sheetResult?.error || sheetResult?.message);
-    }
 
     // If for an event registration, update registration status
     if (params.registration_id) {
@@ -2086,12 +1717,6 @@ class StorageService {
           updated_at: now.toISOString(),
         };
         this.setItem(STORAGE_KEYS.REGISTRATIONS, registrations);
-        await googleWorkspaceSync.syncRowToSpreadsheet('SHEET_REGISTRASI_STAND', params.registration_id, {
-          registration_id: params.registration_id,
-          registration_status: 'PAYMENT_VERIFICATION',
-          payment_status: 'PENDING_VERIFICATION',
-          updated_at: now.toISOString(),
-        });
       }
     }
 
@@ -2101,7 +1726,7 @@ class StorageService {
       action: 'UPLOAD_PAYMENT',
       module: 'PAYMENT',
       reference_id: paymentId,
-      description: `Upload bukti bayar ${params.payment_type} sebesar Rp${params.amount.toLocaleString('id-ID')} (${params.payment_method}) ke Google Drive dan Google Sheets`,
+      description: `Upload bukti bayar ${params.payment_type} sebesar Rp${params.amount.toLocaleString('id-ID')} (${params.payment_method}) ke Google Drive ${driveFile.folderPath} dan Google Sheets`,
       result: 'SUCCESS',
     });
 
@@ -2774,18 +2399,15 @@ class StorageService {
           this.setItem(STORAGE_KEYS.REGISTRATIONS, allRegs);
 
           // Update spreadsheet
-          googleWorkspaceSync.syncRowToSpreadsheet('SHEET_REGISTRASI_STAND', reg.registration_id, {
-            registration_id: reg.registration_id, check_in_status: 'CHECKED_IN', check_in_time: now, updated_at: now
-          });
-          googleWorkspaceSync.recordAttendance({
-            event_id: eventId, member_id: member?.member_id || reg.member_id, registration_id: reg.registration_id,
-            scan_code: cleanCode, scanned_by: adminId, source: raw.includes('http') ? 'QR' : 'BARCODE'
+          googleWorkspaceSync.syncRowToSpreadsheet('SHEET_STAND_REGISTRASI', reg.registration_id, {
+            check_in_status: 'CHECKED_IN',
+            check_in_time: now,
           });
         }
 
         this.logAudit({
           user_id: adminId,
-          user_role: 'ADMIN_EVENT',
+          user_role: 'ADMIN_BANUARASA',
           action: 'CHECK_IN_TENANT',
           module: 'EVENT',
           reference_id: reg.registration_id,
@@ -2861,11 +2483,16 @@ class StorageService {
     const totalProdukTerjual = salesReports.reduce((sum, r) => sum + r.total_items_sold, 0);
     const rataRataOmzetPerTenant = salesReports.length > 0 ? Math.round(totalOmzetUMKM / salesReports.length) : 0;
 
-    // Stand Occupancy for active event
+    // Stand Occupancy for active event (canonical 64 stands only)
     const activeEvent = this.getEvents()[0];
     const activeRegs = registrations.filter((r) => r.event_id === activeEvent?.event_id);
-    const standTerisi = activeRegs.filter((r) => ['CONFIRMED', 'PAYMENT_VERIFICATION', 'WAITING_PAYMENT'].includes(r.registration_status)).length;
-    const standAvailable = 64 - standTerisi;
+    const occupiedStandCodes = new Set(
+      activeRegs
+        .filter((r) => isValidStandCode(r.stand_code) && isStandOccupiedStatus(r.registration_status))
+        .map((r) => normalizeStandCode(r.stand_code))
+    );
+    const standTerisi = occupiedStandCodes.size;
+    const standAvailable = Math.max(0, TOTAL_STANDS_COUNT - standTerisi);
 
     return {
       // Cooperative Finances
@@ -2888,7 +2515,7 @@ class StorageService {
       anggotaAktif: members.filter((m) => m.status_keanggotaan === 'ACTIVE').length,
       standTerisi,
       standAvailable,
-      standTotal: 64,
+      standTotal: TOTAL_STANDS_COUNT,
     };
   }
 
@@ -3686,10 +3313,10 @@ class StorageService {
     );
   }
 
-  async updateMemberCardDesign(
+  updateMemberCardDesign(
     updates: Partial<MemberCardDesignConfig>,
     adminUsername = 'SUPER_ADMIN'
-  ): Promise<MemberCardDesignConfig> {
+  ): MemberCardDesignConfig {
     const current = this.getMemberCardDesign();
     const updated: MemberCardDesignConfig = {
       ...current,
@@ -3698,22 +3325,9 @@ class StorageService {
       updated_by: adminUsername,
     };
 
-    // Spreadsheet is the source of truth. Do not report success or update
-    // the local cache until Apps Script confirms the design was persisted.
-    const response = await callGoogleAppsScript('saveMemberCardDesign', {
-      design: updated,
-      admin_id: adminUsername,
-    });
-    const remote = (response as any)?.result ?? (response as any)?.data ?? response;
-    if (!response?.success || String(remote?.status || '').toUpperCase() !== 'SAVED') {
-      throw new Error(
-        remote?.message || response?.error || response?.message ||
-        'Desain KTA gagal disimpan ke Google Spreadsheet.'
-      );
-    }
-
     this.setItem(STORAGE_KEYS.CARD_DESIGN, updated);
     this.notify();
+    this.persistToServer();
 
     this.logAudit({
       user_id: adminUsername,
@@ -3726,64 +3340,18 @@ class StorageService {
     });
 
     this.addNotification({
-      title: 'Desain KTA Digital Disimpan',
-      message: 'Desain KTA berhasil disimpan ke Google Spreadsheet dan siap digunakan anggota.',
-      type: 'SUCCESS',
+      title: 'Desain KTA Digital Diperbarui',
+      message: `Super Admin telah memperbarui layout desain kartu anggota resmi ke tema ${updated.theme}.`,
+      type: 'INFO',
     });
 
     return updated;
   }
 
-  /**
-   * Ambil desain KTA terbaru langsung dari Google Spreadsheet.
-   * Dipakai ketika KTA anggota dibuka agar tidak bergantung pada cache lama.
-   */
-  async refreshMemberCardDesignFromSpreadsheet(): Promise<MemberCardDesignConfig> {
-    const response = await callGoogleAppsScript('getMemberCardDesign', {});
-    const remote = (response as any)?.result ?? (response as any)?.data ?? response;
-    if (!response?.success || String(remote?.status || '').toUpperCase() !== 'FOUND' || !remote?.design) {
-      throw new Error(
-        remote?.message || response?.error || 'Desain KTA belum tersedia di Google Spreadsheet.'
-      );
-    }
-    const design = { ...DEFAULT_MEMBER_CARD_DESIGN, ...remote.design };
-    this.setItem(STORAGE_KEYS.CARD_DESIGN, design);
-    this.notify();
-    return design;
-  }
-
-  /**
-   * Simpan profil anggota secara write-through dan hanya memperbarui cache
-   * setelah Apps Script mengonfirmasi keberhasilan penyimpanan.
-   */
-  async saveMemberAndWait(member: Member): Promise<Member> {
-    const normalized: Member = {
-      ...member,
-      updated_at: new Date().toISOString(),
-      created_at: member.created_at || new Date().toISOString(),
-    };
-    const response = await googleWorkspaceSync.syncRowToSpreadsheet(
-      'SHEET_ANGGOTA_KOPERASI',
-      normalized.member_id,
-      normalized
-    );
-    if (!response?.success) {
-      throw new Error(response?.error || response?.message || 'Data anggota gagal disimpan ke Google Spreadsheet.');
-    }
-    const members = this.getMembers();
-    const index = members.findIndex((m) => m.member_id === normalized.member_id);
-    if (index >= 0) members[index] = normalized;
-    else members.push(normalized);
-    this.setItem(STORAGE_KEYS.MEMBERS, members);
-    this.notify();
-    return normalized;
-  }
-
   // --- Member Profile & Biodata Update by Member / Admin ---
   updateMemberProfile(
     memberId: string,
-    profileData: Partial<Member>,
-    skipRemoteSync: boolean = false
+    profileData: Partial<Member>
   ): { success: boolean; message: string; member?: Member } {
     const members = this.getMembers();
     const index = members.findIndex((m) => m.member_id === memberId);
@@ -3800,40 +3368,6 @@ class StorageService {
 
     members[index] = updatedMember;
     this.setItem(STORAGE_KEYS.MEMBERS, members);
-
-    // Google Spreadsheet adalah sumber data anggota. Setiap perubahan profil
-    // (termasuk foto) wajib ditulis kembali ke Spreadsheet, bukan hanya cache.
-    // Untuk saveMemberMedia(), sinkronisasi ditunda sampai upload Drive selesai
-    // lalu di-await agar browser mobile tidak menghentikan request kedua.
-    if (!skipRemoteSync) {
-      void googleWorkspaceSync.syncRowToSpreadsheet('SHEET_ANGGOTA_KOPERASI', memberId, {
-        member_id: updatedMember.member_id,
-        nomor_anggota: updatedMember.nomor_anggota,
-        nik: updatedMember.nik,
-        nama_lengkap: updatedMember.nama_lengkap,
-        tempat_lahir: updatedMember.tempat_lahir,
-        tanggal_lahir: updatedMember.tanggal_lahir,
-        jenis_kelamin: updatedMember.jenis_kelamin,
-        alamat: updatedMember.alamat,
-        nomor_hp: updatedMember.nomor_hp,
-        whatsapp: updatedMember.whatsapp,
-        email: updatedMember.email,
-        nama_usaha: updatedMember.nama_usaha,
-        kategori_usaha: updatedMember.kategori_usaha,
-        alamat_usaha: updatedMember.alamat_usaha,
-        deskripsi_usaha: updatedMember.deskripsi_usaha,
-        foto_profil_url: updatedMember.foto_profil_url || '',
-        status_keanggotaan: updatedMember.status_keanggotaan,
-        tanggal_bergabung: updatedMember.tanggal_bergabung,
-        password_hash: updatedMember.password_hash || '',
-        created_at: updatedMember.created_at,
-        updated_at: updatedMember.updated_at,
-        kta_file_id: updatedMember.kta_file_id || '',
-        kta_file_url: updatedMember.kta_file_url || '',
-        barcode_value: updatedMember.barcode_value || updatedMember.member_id,
-        qr_value: updatedMember.qr_value || updatedMember.member_id,
-      });
-    }
 
     // Sync active session if logged in as this member
     const currentUser = this.getCurrentUser();
@@ -3889,92 +3423,26 @@ class StorageService {
     };
   }
 
-  async saveMemberMedia(memberId:string, photoFile?:File, ktaFile?:File): Promise<{success:boolean;member?:Member;message:string}> {
-    const member=this.getMemberById(memberId); if(!member) return {success:false,message:'Data anggota tidak ditemukan.'};
-    let updates:Partial<Member>={};
-    try {
-      if(photoFile){ const r=await googleWorkspaceSync.uploadMemberPhoto(photoFile,memberId,member.nama_lengkap); if(!r.success) throw new Error(r.error||'Upload foto gagal'); const d:any=r.result||r.data; updates.foto_profil_url=d?.directImageUrl||d?.driveUrl; (updates as any).foto_profil_drive_file_id=d?.fileId; }
-      if(ktaFile){ const r=await googleWorkspaceSync.uploadMemberKta(ktaFile,memberId,member.nama_lengkap); if(!r.success) throw new Error(r.error||'Upload KTA gagal'); const d:any=r.result||r.data; updates.kta_file_url=d?.driveUrl; updates.kta_file_id=d?.fileId; }
-      // Update cache tanpa menembakkan request cloud yang tidak di-await.
-      const result=this.updateMemberProfile(memberId,updates,true);
-      if(!result.success || !result.member) return result;
-
-      // WAJIB await: pada browser mobile, request async yang dibiarkan
-      // fire-and-forget dapat dihentikan ketika modal ditutup/navigasi.
-      const syncResult = await googleWorkspaceSync.syncRowToSpreadsheet(
-        'SHEET_ANGGOTA_KOPERASI',
-        memberId,
-        {
-          member_id: result.member.member_id,
-          nomor_anggota: result.member.nomor_anggota,
-          nik: result.member.nik,
-          nama_lengkap: result.member.nama_lengkap,
-          tempat_lahir: result.member.tempat_lahir,
-          tanggal_lahir: result.member.tanggal_lahir,
-          jenis_kelamin: result.member.jenis_kelamin,
-          alamat: result.member.alamat,
-          nomor_hp: result.member.nomor_hp,
-          whatsapp: result.member.whatsapp,
-          email: result.member.email,
-          nama_usaha: result.member.nama_usaha,
-          kategori_usaha: result.member.kategori_usaha,
-          alamat_usaha: result.member.alamat_usaha,
-          deskripsi_usaha: result.member.deskripsi_usaha,
-          foto_profil_url: result.member.foto_profil_url || '',
-          status_keanggotaan: result.member.status_keanggotaan,
-          tanggal_bergabung: result.member.tanggal_bergabung,
-          password_hash: result.member.password_hash || '',
-          created_at: result.member.created_at,
-          updated_at: result.member.updated_at,
-          kta_file_id: result.member.kta_file_id || '',
-          kta_file_url: result.member.kta_file_url || '',
-          barcode_value: result.member.barcode_value || result.member.member_id,
-          qr_value: result.member.qr_value || result.member.member_id,
-        }
-      );
-      if (!syncResult.success) {
-        throw new Error(syncResult.error || syncResult.message || 'Metadata foto gagal disimpan ke Google Spreadsheet.');
-      }
-
-      return {success:true,member:result.member,message:'Foto/KTA tersimpan di Google Drive dan metadata tersimpan di Google Sheets.'};
-    } catch(e:any){ return {success:false,message:e?.message||'Upload media gagal.'}; }
-  }
-
   // --- Koperasi Configuration & Membership Obligations ---
   getKoperasiConfig(): KoperasiConfig {
-    const stored = this.getItem<Partial<KoperasiConfig>>(STORAGE_KEYS.KOPERASI_CONFIG, {});
-    return {
-      ...DEFAULT_KOPERASI_CONFIG,
-      ...stored,
-      // Rekening transfer resmi tidak boleh kembali ke konfigurasi lama/cache lama.
-      nama_bank: 'Bank Mandiri',
-      nomor_rekening: '1490030302105',
-      atas_nama_rekening: 'Koperasi Berau Melangkah Bersama',
-    } as KoperasiConfig;
+    return this.getItem<KoperasiConfig>(STORAGE_KEYS.KOPERASI_CONFIG, DEFAULT_KOPERASI_CONFIG);
   }
 
-  async updateKoperasiConfig(
+  updateKoperasiConfig(
     updates: Partial<KoperasiConfig>,
     adminUsername = 'SUPER_ADMIN'
-  ): Promise<KoperasiConfig> {
+  ): KoperasiConfig {
     const current = this.getKoperasiConfig();
     const updated: KoperasiConfig = {
       ...current,
       ...updates,
-      // Rekening transfer resmi dikunci pada satu rekening koperasi.
-      nama_bank: 'Bank Mandiri',
-      nomor_rekening: '1490030302105',
-      atas_nama_rekening: 'Koperasi Berau Melangkah Bersama',
       updated_at: new Date().toISOString(),
       updated_by: adminUsername,
     };
 
     this.setItem(STORAGE_KEYS.KOPERASI_CONFIG, updated);
-
-    const response = await googleWorkspaceSync.updateKoperasiConfig(updated);
-    if (!response.success) {
-      throw new Error(response.error || response.message || 'Pengaturan koperasi gagal disimpan ke Google Spreadsheet.');
-    }
+    this.notify();
+    this.persistToServer();
 
     this.logAudit({
       user_id: adminUsername,
@@ -3984,19 +3452,18 @@ class StorageService {
       reference_id: 'KOPERASI-CONFIG',
       description: `Pengaturan Simpanan Koperasi diubah: Simpanan Pokok Rp${updated.simpanan_pokok_nominal.toLocaleString(
         'id-ID'
-      )}, Cicilan Pokok Rp${(updated.simpanan_pokok_cicilan_nominal || 0).toLocaleString('id-ID')}, Simpanan Wajib Rp${updated.simpanan_wajib_nominal.toLocaleString(
-        'id-ID'
-      )}/bulan. Transfer: Bank Mandiri ${updated.nomor_rekening} a/n ${updated.atas_nama_rekening}.`,
+      )}, Simpanan Wajib Rp${updated.simpanan_wajib_nominal.toLocaleString('id-ID')}/bulan.`,
       result: 'SUCCESS',
     });
 
     this.addNotification({
       title: 'Kebijakan Simpanan Koperasi Diperbarui',
-      message: `Pokok Rp${updated.simpanan_pokok_nominal.toLocaleString('id-ID')}, cicilan pokok Rp${(updated.simpanan_pokok_cicilan_nominal || 0).toLocaleString('id-ID')}, wajib Rp${updated.simpanan_wajib_nominal.toLocaleString('id-ID')}/bulan.`,
+      message: `Nominal Simpanan Pokok ditetapkan Rp${updated.simpanan_pokok_nominal.toLocaleString(
+        'id-ID'
+      )} dan Simpanan Wajib Rp${updated.simpanan_wajib_nominal.toLocaleString('id-ID')}/bulan.`,
       type: 'INFO',
     });
 
-    this.notify();
     return updated;
   }
 
@@ -4051,6 +3518,79 @@ class StorageService {
         isKoperasi ? 'Anggota Koperasi' : 'Bukan Anggota Koperasi'
       }.`,
       member: updatedMember,
+    };
+  }
+
+  // --- Konfigurasi Tarif 64 Stand ---
+  getStandConfig(): StandConfig {
+    const stored = this.getItem<Partial<StandConfig> | null>(STORAGE_KEYS.STAND_CONFIG, null);
+    const validated = validateStandConfig(stored);
+    return validated.valid && validated.normalized ? validated.normalized : DEFAULT_STAND_CONFIG;
+  }
+
+  updateStandConfig(
+    updates: Partial<StandConfig>,
+    adminUsername = 'SUPER_ADMIN'
+  ): { success: boolean; message: string; config?: StandConfig } {
+    const current = this.getStandConfig();
+    const candidate: Partial<StandConfig> = {
+      ...current,
+      ...updates,
+      updated_at: new Date().toISOString(),
+      updated_by: adminUsername,
+    };
+
+    const validated = validateStandConfig(candidate);
+    if (!validated.valid || !validated.normalized) {
+      return {
+        success: false,
+        message: validated.error || 'Konfigurasi tarif stand tidak valid.',
+      };
+    }
+
+    const updated = validated.normalized;
+    this.setItem(STORAGE_KEYS.STAND_CONFIG, updated);
+    this.notify();
+    this.persistToServer();
+
+    googleWorkspaceSync.syncRowToSpreadsheet('SHEET_KONFIGURASI_STAND', 'STAND-CONFIG-DEFAULT', {
+      config_id: 'STAND-CONFIG-DEFAULT',
+      kategori_1_price: updated.kategori_1_price,
+      kategori_2_price: updated.kategori_2_price,
+      kategori_3_price: updated.kategori_3_price,
+      total_stands: TOTAL_STANDS_COUNT,
+      updated_at: updated.updated_at,
+      updated_by: adminUsername,
+    });
+
+    this.logAudit({
+      user_id: adminUsername,
+      user_role: 'SUPER_ADMIN',
+      action: 'UPDATE_STAND_CONFIG',
+      module: 'STAND',
+      reference_id: 'STAND-CONFIG-DEFAULT',
+      description: `Konfigurasi tarif 64 stand diperbarui: Kat 1 (A-J) Rp${updated.kategori_1_price.toLocaleString(
+        'id-ID'
+      )}, Kat 2 (1-43) Rp${updated.kategori_2_price.toLocaleString(
+        'id-ID'
+      )}, Kat 3 (44-54) Rp${updated.kategori_3_price.toLocaleString('id-ID')}.`,
+      result: 'SUCCESS',
+    });
+
+    this.addNotification({
+      title: 'Tarif 64 Stand Diperbarui',
+      message: `Tarif terbaru: Kategori 1 Rp${updated.kategori_1_price.toLocaleString(
+        'id-ID'
+      )}, Kategori 2 Rp${updated.kategori_2_price.toLocaleString(
+        'id-ID'
+      )}, Kategori 3 Rp${updated.kategori_3_price.toLocaleString('id-ID')}.`,
+      type: 'INFO',
+    });
+
+    return {
+      success: true,
+      message: 'Konfigurasi tarif 64 stand berhasil disimpan!',
+      config: updated,
     };
   }
 }

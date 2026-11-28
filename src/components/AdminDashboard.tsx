@@ -9,8 +9,10 @@ import {
   AuditLog,
   MemberDocument,
   Announcement,
+  UserRole,
 } from '../types';
 import { storage } from '../services/storage';
+import { DEFAULT_STAND_CONFIG, TOTAL_STANDS_COUNT } from '../services/standEngine';
 import {
   GOOGLE_DRIVE_FOLDER_URL,
   GOOGLE_SPREADSHEET_URL,
@@ -27,6 +29,7 @@ import {
 import { AdminMediaManager } from './AdminMediaManager';
 import { AdminCardStudio } from './AdminCardStudio';
 import { AdminCarouselsManagerModal } from './AdminCarouselsManagerModal';
+import { AdminDatabaseDriveSetup } from './AdminDatabaseDriveSetup';
 import {
   ShieldCheck,
   CreditCard,
@@ -63,17 +66,15 @@ import {
   ChevronDown,
   Edit3,
   SlidersHorizontal,
-  Hash,
-  UserCog,
+  Database,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
   adminId: string;
-  adminRole?: 'SUPER_ADMIN' | 'ADMIN_KOPERASI' | 'ADMIN_EVENT';
+  userRole?: UserRole;
   onOpenPaymentInspector: (payment: Payment) => void;
   onOpenQRScanner: () => void;
   onOpenStandMap: (event: EventItem) => void;
-  onOpenStandMapForMember?: (event: EventItem, member: Member) => void;
   onOpenGoogleWorkspaceModal?: () => void;
   onOpenChangePassword?: (targetMember?: Member | null, isSuperAdminReset?: boolean) => void;
   onOpenBarcodeModal?: (member?: Member | null) => void;
@@ -82,18 +83,32 @@ interface AdminDashboardProps {
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   adminId,
-  adminRole,
+  userRole,
   onOpenPaymentInspector,
   onOpenQRScanner,
   onOpenStandMap,
-  onOpenStandMapForMember,
   onOpenGoogleWorkspaceModal,
   onOpenChangePassword,
   onOpenBarcodeModal,
   onOpenNoticeBoard,
 }) => {
+  const effectiveRole: UserRole = userRole || storage.getCurrentUser()?.role || 'PUBLIC';
+  const isSuperAdmin = effectiveRole === 'SUPER_ADMIN';
+  const isAdminKoperasi = effectiveRole === 'ADMIN_KOPERASI';
+  const isAdminBanuarasa = effectiveRole === 'ADMIN_BANUARASA';
+
   const [activeAdminTab, setActiveAdminTab] = useState<
-    'OVERVIEW' | 'ANNOUNCEMENTS' | 'PAYMENTS' | 'STANDS' | 'MEMBERS' | 'MEMBER_IDS' | 'SAVINGS' | 'SALES' | 'AUDIT' | 'BRANDING' | 'CARD_STUDIO'
+    | 'OVERVIEW'
+    | 'ANNOUNCEMENTS'
+    | 'PAYMENTS'
+    | 'STANDS'
+    | 'MEMBERS'
+    | 'SAVINGS'
+    | 'SALES'
+    | 'AUDIT'
+    | 'BRANDING'
+    | 'CARD_STUDIO'
+    | 'SYSTEM_SETUP'
   >('OVERVIEW');
 
   const [paymentFilter, setPaymentFilter] = useState<'ALL' | 'PENDING' | 'VERIFIED' | 'REJECTED'>('PENDING');
@@ -104,10 +119,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [isAddMemberOpen, setIsAddMemberOpen] = useState(false);
   const [memberToEdit, setMemberToEdit] = useState<Member | null>(null);
   const [memberToDelete, setMemberToDelete] = useState<Member | null>(null);
-  const [memberIdTarget, setMemberIdTarget] = useState<Member | null>(null);
-  const [manualMemberId, setManualMemberId] = useState('');
-  const [manualNomorAnggota, setManualNomorAnggota] = useState('');
-  const [isSavingMemberId, setIsSavingMemberId] = useState(false);
 
   const [isAssignStandOpen, setIsAssignStandOpen] = useState(false);
   const [standToEdit, setStandToEdit] = useState<EventRegistration | null>(null);
@@ -147,7 +158,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const initialCoopConfig = storage.getKoperasiConfig();
   const [coopPokok, setCoopPokok] = useState<number>(initialCoopConfig.simpanan_pokok_nominal);
   const [coopPokokCicilan, setCoopPokokCicilan] = useState<number>(
-    initialCoopConfig.simpanan_pokok_cicilan_nominal ?? 0
+    initialCoopConfig.simpanan_pokok_cicilan_nominal || 20000
   );
   const [coopWajib, setCoopWajib] = useState<number>(initialCoopConfig.simpanan_wajib_nominal);
   const [coopBank, setCoopBank] = useState<string>(initialCoopConfig.nama_bank);
@@ -156,6 +167,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [coopWa, setCoopWa] = useState<string>(initialCoopConfig.nomor_wa_konfirmasi);
   const [coopCatatan, setCoopCatatan] = useState<string>(initialCoopConfig.catatan_iuran || '');
   const [coopNotice, setCoopNotice] = useState<string | null>(null);
+
+  // Stand Tariff Configuration State (Admin Form)
+  const initialStandConfig = storage.getStandConfig();
+  const [standPriceKat1, setStandPriceKat1] = useState<number>(initialStandConfig.kategori_1_price);
+  const [standPriceKat2, setStandPriceKat2] = useState<number>(initialStandConfig.kategori_2_price);
+  const [standPriceKat3, setStandPriceKat3] = useState<number>(initialStandConfig.kategori_3_price);
+  const [standConfigNotice, setStandConfigNotice] = useState<string | null>(null);
 
   // Subscribe to storage updates
   useEffect(() => {
@@ -168,41 +186,66 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   useEffect(() => {
     const fresh = storage.getKoperasiConfig();
     setCoopPokok(fresh.simpanan_pokok_nominal);
-    setCoopPokokCicilan(fresh.simpanan_pokok_cicilan_nominal ?? 0);
+    setCoopPokokCicilan(fresh.simpanan_pokok_cicilan_nominal || 20000);
     setCoopWajib(fresh.simpanan_wajib_nominal);
     setCoopBank(fresh.nama_bank);
     setCoopRek(fresh.nomor_rekening);
     setCoopAtasNama(fresh.atas_nama_rekening);
     setCoopWa(fresh.nomor_wa_konfirmasi);
     setCoopCatatan(fresh.catatan_iuran || '');
+
+    const freshStandCfg = storage.getStandConfig();
+    setStandPriceKat1(freshStandCfg.kategori_1_price);
+    setStandPriceKat2(freshStandCfg.kategori_2_price);
+    setStandPriceKat3(freshStandCfg.kategori_3_price);
   }, [version]);
 
-  const handleSaveCoopConfig = async (e: React.FormEvent) => {
+  const handleSaveStandConfig = (e: React.FormEvent) => {
     e.preventDefault();
-    setCoopNotice('Menyimpan pengaturan ke Google Spreadsheet...');
-    try {
-      await storage.updateKoperasiConfig(
-        {
-          simpanan_pokok_nominal: Number(coopPokok),
-          simpanan_pokok_cicilan_nominal: Number(coopPokokCicilan),
-          simpanan_wajib_nominal: Number(coopWajib),
-          // Rekening transfer dikunci sesuai rekening resmi koperasi.
-          nama_bank: 'Bank Mandiri',
-          nomor_rekening: '1490030302105',
-          atas_nama_rekening: 'Koperasi Berau Melangkah Bersama',
-          nomor_wa_konfirmasi: coopWa,
-          catatan_iuran: coopCatatan,
-        },
-        adminId
-      );
-      setCoopBank('Bank Mandiri');
-      setCoopRek('1490030302105');
-      setCoopAtasNama('Koperasi Berau Melangkah Bersama');
-      setCoopNotice('Pengaturan berhasil disimpan ke Google Spreadsheet dan otomatis berlaku untuk anggota.');
-    } catch (err: any) {
-      setCoopNotice(`Gagal menyimpan: ${err?.message || 'Tidak dapat terhubung ke Google Spreadsheet.'}`);
-    }
-    setTimeout(() => setCoopNotice(null), 5000);
+    const res = storage.updateStandConfig(
+      {
+        kategori_1_price: Number(standPriceKat1),
+        kategori_2_price: Number(standPriceKat2),
+        kategori_3_price: Number(standPriceKat3),
+      },
+      adminId
+    );
+    setStandConfigNotice(res.message);
+    setTimeout(() => setStandConfigNotice(null), 4000);
+  };
+
+  const handleResetStandConfig = () => {
+    const res = storage.updateStandConfig(
+      {
+        kategori_1_price: DEFAULT_STAND_CONFIG.kategori_1_price,
+        kategori_2_price: DEFAULT_STAND_CONFIG.kategori_2_price,
+        kategori_3_price: DEFAULT_STAND_CONFIG.kategori_3_price,
+      },
+      adminId
+    );
+    setStandConfigNotice(
+      res.success ? 'Tarif 64 stand dikembalikan ke tarif awal (Rp50.000 / Rp50.000 / Rp35.000).' : res.message
+    );
+    setTimeout(() => setStandConfigNotice(null), 4000);
+  };
+
+  const handleSaveCoopConfig = (e: React.FormEvent) => {
+    e.preventDefault();
+    storage.updateKoperasiConfig(
+      {
+        simpanan_pokok_nominal: Number(coopPokok),
+        simpanan_pokok_cicilan_nominal: Number(coopPokokCicilan),
+        simpanan_wajib_nominal: Number(coopWajib),
+        nama_bank: coopBank,
+        nomor_rekening: coopRek,
+        atas_nama_rekening: coopAtasNama,
+        nomor_wa_konfirmasi: coopWa,
+        catatan_iuran: coopCatatan,
+      },
+      adminId
+    );
+    setCoopNotice('Pengaturan besaran simpanan pokok dan wajib berhasil disimpan!');
+    setTimeout(() => setCoopNotice(null), 4000);
   };
 
   const handleToggleMemberKoperasi = (memberId: string, currentIsCoop: boolean) => {
@@ -224,8 +267,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const documents = storage.getDocuments();
 
   const activeEvent = events[0];
-  const [assistanceMemberId, setAssistanceMemberId] = useState('');
-  const assistanceMember = members.find((m) => m.member_id === assistanceMemberId) || null;
 
   // Filtered Payments
   const filteredPayments = payments.filter((p) => {
@@ -384,70 +425,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setDocRejectReason('');
   };
 
-  const openMemberIdEditor = (member: Member) => {
-    setMemberIdTarget(member);
-    setManualMemberId(member.member_id || '');
-    setManualNomorAnggota(member.nomor_anggota || '');
-  };
-
-  const generateMemberIdentifiers = () => {
-    const usedMemberIds = new Set(members.map((m) => String(m.member_id || '').trim().toUpperCase()).filter(Boolean));
-    const usedNumbers = new Set(members.map((m) => String(m.nomor_anggota || '').trim().toUpperCase()).filter(Boolean));
-    let sequence = 1;
-    while (usedMemberIds.has(`KBMB-2026-${String(sequence).padStart(4, '0')}`) || usedNumbers.has(`KOP-2026-${String(sequence).padStart(4, '0')}`)) {
-      sequence += 1;
-    }
-    setManualMemberId(`KBMB-2026-${String(sequence).padStart(4, '0')}`);
-    setManualNomorAnggota(`KOP-2026-${String(sequence).padStart(4, '0')}`);
-  };
-
-  const handleSaveMemberIdentifiers = async () => {
-    if (adminRole !== 'SUPER_ADMIN' || !memberIdTarget) return;
-    const nextMemberId = manualMemberId.trim().toUpperCase();
-    const nextNomorAnggota = manualNomorAnggota.trim().toUpperCase();
-    if (!nextMemberId || !nextNomorAnggota) {
-      showToast('member_id dan nomor_anggota wajib diisi.');
-      return;
-    }
-
-    const duplicateMember = members.find(
-      (m) => m.member_id.trim().toUpperCase() === nextMemberId && m.member_id !== memberIdTarget.member_id
-    );
-    const duplicateNumber = members.find(
-      (m) => m.nomor_anggota.trim().toUpperCase() === nextNomorAnggota && m.member_id !== memberIdTarget.member_id
-    );
-    if (duplicateMember) {
-      showToast(`member_id ${nextMemberId} sudah digunakan oleh ${duplicateMember.nama_lengkap}.`);
-      return;
-    }
-    if (duplicateNumber) {
-      showToast(`nomor_anggota ${nextNomorAnggota} sudah digunakan oleh ${duplicateNumber.nama_lengkap}.`);
-      return;
-    }
-
-    setIsSavingMemberId(true);
-    try {
-      const result = await storage.updateMemberIdentifiers(
-        memberIdTarget.member_id,
-        nextMemberId,
-        nextNomorAnggota,
-        adminId
-      );
-      if (!result.success) {
-        showToast(result.message);
-        return;
-      }
-      showToast(result.message);
-      setMemberIdTarget(null);
-      setManualMemberId('');
-      setManualNomorAnggota('');
-    } catch (error: any) {
-      showToast(error?.message || 'Gagal menyimpan identitas anggota.');
-    } finally {
-      setIsSavingMemberId(false);
-    }
-  };
-
   const handleExportCSV = () => {
     const csvContent =
       'data:text/csv;charset=utf-8,' +
@@ -485,9 +462,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div>
             <div className="flex items-center gap-2 mb-1">
               <span className="bg-purple-900 text-white text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase">
-                Panel Super Admin Koperasi
+                {isSuperAdmin
+                  ? 'Panel Super Admin Sistem'
+                  : isAdminBanuarasa
+                  ? 'Panel Admin Banuarasa'
+                  : 'Panel Admin Koperasi'}
               </span>
-              <span className="text-xs text-slate-400 font-bold">• Tingkat Otoritas Penuh (CRUD)</span>
+              <span className="text-xs text-slate-400 font-bold">
+                •{' '}
+                {isSuperAdmin
+                  ? 'Otoritas Penuh (Sistem, Koperasi & Pasar)'
+                  : isAdminBanuarasa
+                  ? 'Operasional Event, Stand 64 & Penjualan'
+                  : 'Anggota, Simpanan & Verifikasi Koperasi'}
+              </span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
               Dashboard Manajemen & Keuangan Koperasi
@@ -527,10 +515,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 id="btn-admin-change-password"
                 onClick={() => onOpenChangePassword(null, false)}
                 className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center gap-2 cursor-pointer"
-                title="Ganti Kata Sandi Master Super Admin"
+                title="Info Keamanan Autentikasi Email OTP"
               >
                 <KeyRound className="w-4 h-4 text-emerald-600" />
-                <span>Rubah Sandi Admin</span>
+                <span>Keamanan OTP</span>
               </button>
             )}
             <button
@@ -592,53 +580,81 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </div>
 
-        {/* Super Admin Icon Menu — responsif, membungkus ke baris baru, tanpa horizontal scrolling */}
-        <div className="pt-2">
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-11 gap-3 sm:gap-4">
-            {[
-              { id: 'OVERVIEW', label: 'Ringkasan', icon: ShieldCheck },
-              { id: 'ANNOUNCEMENTS', label: 'Pengumuman', icon: Megaphone },
-              { id: 'CARD_STUDIO', label: 'Desain KTA', icon: Sparkles },
-              { id: 'PAYMENTS', label: 'Pembayaran', icon: CreditCard, badge: pendingPaymentsCount },
-              { id: 'STANDS', label: 'Stand', icon: Calendar },
-              { id: 'MEMBERS', label: 'Anggota', icon: Users, badge: members.length },
-              { id: 'MEMBER_IDS', label: 'ID Anggota', icon: Hash },
-              { id: 'SAVINGS', label: 'Simpanan', icon: DollarSign },
-              { id: 'SALES', label: 'Omzet', icon: TrendingUp },
-              { id: 'BRANDING', label: 'Media', icon: ImageIcon },
-              { id: 'AUDIT', label: 'Audit', icon: FileText },
-            ].map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeAdminTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveAdminTab(tab.id as any)}
-                  title={tab.label}
-                  className="group min-w-0 flex flex-col items-center gap-1.5 cursor-pointer focus:outline-none"
-                >
-                  <span
-                    className={`relative flex h-14 w-14 sm:h-16 sm:w-16 items-center justify-center rounded-full border-2 shadow-sm transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md ${
-                      isActive
-                        ? 'bg-slate-900 text-white border-amber-400 ring-4 ring-amber-100'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 group-hover:bg-white group-hover:border-emerald-400'
-                    }`}
-                  >
-                    <Icon className={`w-6 h-6 sm:w-7 sm:h-7 ${isActive ? 'text-amber-300' : 'text-emerald-700'}`} />
-                    {typeof tab.badge === 'number' && tab.badge > 0 && (
-                      <span className="absolute -right-1 -top-1 min-w-5 h-5 px-1 rounded-full bg-rose-600 text-white text-[9px] font-black flex items-center justify-center border-2 border-white">
-                        {tab.badge > 99 ? '99+' : tab.badge}
-                      </span>
-                    )}
-                  </span>
-                  <span className={`text-[9px] sm:text-[10px] font-black text-center leading-tight max-w-[78px] ${isActive ? 'text-slate-900' : 'text-slate-500'}`}>
-                    {tab.label}
-                  </span>
-                </button>
-              );
-            })}
+        {/* Mobile & Tablet Priority: Dropdown Menu Selector (Hemat Scrolling) */}
+        <div className="lg:hidden space-y-1.5 pt-1">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+            <span className="flex items-center gap-1 text-slate-900">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-purple-600" />
+              <span>Pilih Bagian / Tab:</span>
+            </span>
+            <span className="text-[10px] font-mono px-2 py-0.5 bg-purple-100 text-purple-800 rounded-md">
+              {isSuperAdmin ? '11 Menu Tersedia' : '10 Menu Tersedia'}
+            </span>
           </div>
+          <div className="relative">
+            <select
+              value={activeAdminTab}
+              onChange={(e) => setActiveAdminTab(e.target.value as any)}
+              className="w-full appearance-none px-4 py-3 bg-slate-900 text-amber-300 border-2 border-amber-400 font-black text-xs rounded-2xl shadow-sm focus:outline-hidden pr-10 cursor-pointer"
+            >
+              {[
+                { id: 'OVERVIEW', label: '🧭 Ringkasan Eksekutif' },
+                { id: 'ANNOUNCEMENTS', label: '📢 Papan Pengumuman Bara' },
+                { id: 'PAYMENTS', label: `💳 Verifikasi Pembayaran (${pendingPaymentsCount})` },
+                ...(!isAdminKoperasi ? [{ id: 'STANDS', label: '🎪 Manajemen 64 Stand' }] : []),
+                ...(!isAdminBanuarasa ? [{ id: 'MEMBERS', label: `👥 Anggota & Legalitas (${members.length})` }] : []),
+                ...(!isAdminBanuarasa ? [{ id: 'SAVINGS', label: '💰 Buku Kas Simpanan' }] : []),
+                ...(!isAdminKoperasi ? [{ id: 'SALES', label: '📈 Laporan Omzet UMKM' }] : []),
+                ...(!isAdminBanuarasa ? [{ id: 'CARD_STUDIO', label: '✨ Desain KTA (Kartu Anggota)' }] : []),
+                ...(isSuperAdmin ? [{ id: 'BRANDING', label: '🖼️ Logo, Banner & Media' }] : []),
+                ...(isSuperAdmin ? [{ id: 'AUDIT', label: '📋 Audit Logs & Ekspor' }] : []),
+                ...(isSuperAdmin
+                  ? [{ id: 'SYSTEM_SETUP', label: '⚙️ Pengaturan Sistem → Database & Google Drive' }]
+                  : []),
+              ].map((item) => (
+                <option key={item.id} value={item.id} className="bg-slate-900 text-white font-bold py-1">
+                  {item.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="w-4 h-4 text-amber-300 absolute right-3.5 top-3.5 pointer-events-none" />
+          </div>
+        </div>
+
+        {/* Sub-Nav Bento Tabs (Desktop / Large Tablet Scrollable) */}
+        <div className="hidden lg:flex items-center gap-2 pt-1 overflow-x-auto">
+          {[
+            { id: 'OVERVIEW', label: 'Ringkasan Eksekutif', icon: ShieldCheck },
+            { id: 'ANNOUNCEMENTS', label: 'Papan Pengumuman Bara', icon: Megaphone },
+            ...(!isAdminBanuarasa ? [{ id: 'CARD_STUDIO', label: 'Desain KTA (Kartu Anggota)', icon: Sparkles }] : []),
+            { id: 'PAYMENTS', label: `Verifikasi Bayar (${pendingPaymentsCount})`, icon: CreditCard },
+            ...(!isAdminKoperasi ? [{ id: 'STANDS', label: 'Manajemen 64 Stand', icon: Calendar }] : []),
+            ...(!isAdminBanuarasa ? [{ id: 'MEMBERS', label: `Anggota & Legalitas (${members.length})`, icon: Users }] : []),
+            ...(!isAdminBanuarasa ? [{ id: 'SAVINGS', label: 'Buku Kas Simpanan', icon: DollarSign }] : []),
+            ...(!isAdminKoperasi ? [{ id: 'SALES', label: 'Laporan Omzet UMKM', icon: TrendingUp }] : []),
+            ...(isSuperAdmin ? [{ id: 'BRANDING', label: 'Logo, Banner & Media', icon: ImageIcon }] : []),
+            ...(isSuperAdmin ? [{ id: 'AUDIT', label: 'Audit Logs & Ekspor', icon: FileText }] : []),
+            ...(isSuperAdmin
+              ? [{ id: 'SYSTEM_SETUP', label: 'Pengaturan Sistem: Database & Drive', icon: Database }]
+              : []),
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeAdminTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveAdminTab(tab.id as any)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  isActive
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -698,7 +714,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
                 <p className="text-xs text-slate-500 font-medium">Stand Terisi (Banuarasa #1)</p>
                 <p className="text-2xl font-black text-slate-900 mt-1">
-                  {stats.standTerisi} <span className="text-sm font-bold text-slate-400">/ 64 Stand</span>
+                  {stats.standTerisi} <span className="text-sm font-bold text-slate-400">/ {TOTAL_STANDS_COUNT} Stand</span>
                 </p>
               </div>
               <div className="mt-4 pt-3 border-t border-slate-100 text-[10px] text-slate-500 flex justify-between">
@@ -990,6 +1006,96 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
 
+          {/* Konfigurasi Tarif 3 Kategori 64 Stand (Kebijakan Koperasi) */}
+          <form
+            onSubmit={handleSaveStandConfig}
+            className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-4"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+                  <SlidersHorizontal className="w-4 h-4 text-emerald-700" />
+                  <span>Konfigurasi Tarif 64 Stand (3 Kategori Resmi)</span>
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Total lokasi tetap {TOTAL_STANDS_COUNT} stand: Kategori 1 (A–J: 10), Kategori 2 (1–43: 43), Kategori 3 (44–54: 11).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleResetStandConfig}
+                className="self-start sm:self-center px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold rounded-xl transition-colors cursor-pointer"
+              >
+                Reset Tarif Awal (50k / 50k / 35k)
+              </button>
+            </div>
+
+            {standConfigNotice && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold">
+                {standConfigNotice}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+              <div className="p-3.5 bg-emerald-50/60 border border-emerald-200 rounded-2xl space-y-1.5">
+                <label className="block font-black text-emerald-900">
+                  Kategori 1: Stand A – J (10 Lokasi)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={1000}
+                  required
+                  value={standPriceKat1}
+                  onChange={(e) => setStandPriceKat1(Number(e.target.value))}
+                  className="w-full px-3 py-2 bg-white border border-emerald-300 rounded-xl font-black text-slate-900"
+                />
+                <p className="text-[10px] text-emerald-700">Tarif awal: Rp50.000 / Event</p>
+              </div>
+
+              <div className="p-3.5 bg-blue-50/60 border border-blue-200 rounded-2xl space-y-1.5">
+                <label className="block font-black text-blue-900">
+                  Kategori 2: Stand 1 – 43 (43 Lokasi)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={1000}
+                  required
+                  value={standPriceKat2}
+                  onChange={(e) => setStandPriceKat2(Number(e.target.value))}
+                  className="w-full px-3 py-2 bg-white border border-blue-300 rounded-xl font-black text-slate-900"
+                />
+                <p className="text-[10px] text-blue-700">Tarif awal: Rp50.000 / Event</p>
+              </div>
+
+              <div className="p-3.5 bg-amber-50/60 border border-amber-200 rounded-2xl space-y-1.5">
+                <label className="block font-black text-amber-900">
+                  Kategori 3: Stand 44 – 54 (11 Lokasi)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={1000}
+                  required
+                  value={standPriceKat3}
+                  onChange={(e) => setStandPriceKat3(Number(e.target.value))}
+                  className="w-full px-3 py-2 bg-white border border-amber-300 rounded-xl font-black text-slate-900"
+                />
+                <p className="text-[10px] text-amber-800">Tarif awal: Rp35.000 / Event</p>
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs rounded-xl shadow-sm transition-colors cursor-pointer"
+              >
+                Simpan Konfigurasi Tarif Stand
+              </button>
+            </div>
+          </form>
+
           {/* Stand Table Container */}
           <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-7 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1018,29 +1124,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 >
                   Buka Peta Visual 64 Stand
                 </button>
-                {adminRole === 'SUPER_ADMIN' && onOpenStandMapForMember && (
-                  <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
-                    <select
-                      value={assistanceMemberId}
-                      onChange={(e) => setAssistanceMemberId(e.target.value)}
-                      className="px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 min-w-[220px]"
-                    >
-                      <option value="">Pilih anggota untuk dibantu</option>
-                      {members.map((m) => (
-                        <option key={m.member_id} value={m.member_id}>
-                          {m.nama_lengkap} • {m.member_id}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      disabled={!assistanceMember}
-                      onClick={() => assistanceMember && onOpenStandMapForMember(activeEvent, assistanceMember)}
-                      className="px-4 py-2 bg-slate-900 hover:bg-black disabled:bg-slate-300 disabled:text-slate-500 text-white text-xs font-black rounded-xl transition-colors disabled:cursor-not-allowed"
-                    >
-                      Pesan Stand untuk Anggota
-                    </button>
-                  </div>
-                )}
               </div>
             </div>
 
@@ -1189,14 +1272,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    members.map((m) => {
+                    members.map((m, idx) => {
                       const isCoop =
                         m.is_cooperative_member !== undefined
                           ? Boolean(m.is_cooperative_member)
                           : (m.tipe_keanggotaan !== 'PASAR_ONLY' && m.status_koperasi !== 'BELUM_AKTIF');
 
                       return (
-                      <tr key={m.member_id} className="hover:bg-slate-50/80 transition-colors">
+                      <tr key={`${m.member_id}-${idx}`} className="hover:bg-slate-50/80 transition-colors">
                         <td className="p-3 font-mono font-bold text-emerald-700">{m.nomor_anggota}</td>
                         <td className="p-3">
                           <p className="font-bold text-slate-900">{m.nama_lengkap}</p>
@@ -1405,121 +1488,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       )}
 
-      {/* MEMBER IDENTIFIER MANAGEMENT TAB */}
-      {activeAdminTab === 'MEMBER_IDS' && adminRole === 'SUPER_ADMIN' && (
-        <div className="space-y-6">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-7">
-            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-              <div>
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-50 text-purple-800 border border-purple-200 text-[10px] font-black uppercase">
-                  <UserCog className="w-3.5 h-3.5" />
-                  Administrasi Identitas Anggota
-                </div>
-                <h3 className="text-xl font-black text-slate-900 mt-3">Generate & Edit ID Anggota</h3>
-                <p className="text-xs text-slate-500 mt-1 max-w-2xl">
-                  Atur ulang <b>member_id</b> dan <b>nomor_anggota</b> untuk anggota yang sudah terdaftar tanpa membuat akun anggota baru. Sistem memeriksa duplikasi sebelum menyimpan.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={generateMemberIdentifiers}
-                disabled={!memberIdTarget}
-                className="px-4 py-2.5 rounded-2xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-              >
-                <Hash className="w-4 h-4" />
-                Generate ID Baru
-              </button>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="p-5 border-b border-slate-100">
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari nama, member_id, atau nomor anggota..."
-                  className="w-full pl-9 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-            </div>
-            <div className="divide-y divide-slate-100">
-              {members
-                .filter((m) => {
-                  const q = searchQuery.trim().toLowerCase();
-                  if (!q) return true;
-                  return [m.nama_lengkap, m.member_id, m.nomor_anggota, m.nama_usaha]
-                    .some((value) => String(value || '').toLowerCase().includes(q));
-                })
-                .map((member) => (
-                  <div key={member.member_id} className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center gap-4 hover:bg-slate-50/70">
-                    <div className="min-w-0 flex-1">
-                      <p className="font-black text-slate-900 truncate">{member.nama_lengkap}</p>
-                      <p className="text-[10px] text-slate-500 truncate">{member.nama_usaha || 'Tanpa nama usaha'}</p>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full md:w-auto md:min-w-[420px]">
-                      <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
-                        <p className="text-[9px] uppercase font-black text-slate-400">member_id</p>
-                        <p className="font-mono font-black text-emerald-700 text-xs break-all">{member.member_id || '—'}</p>
-                      </div>
-                      <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
-                        <p className="text-[9px] uppercase font-black text-slate-400">nomor_anggota</p>
-                        <p className="font-mono font-black text-purple-700 text-xs break-all">{member.nomor_anggota || '—'}</p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => openMemberIdEditor(member)}
-                      className="shrink-0 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Edit3 className="w-4 h-4" />
-                      Edit ID
-                    </button>
-                  </div>
-                ))}
-            </div>
-          </div>
-
-          {memberIdTarget && (
-            <div className="fixed inset-0 z-[70] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
-              <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-5">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <p className="text-[10px] uppercase tracking-wider font-black text-purple-700">Edit Identitas Anggota</p>
-                    <h4 className="text-lg font-black text-slate-900 mt-1">{memberIdTarget.nama_lengkap}</h4>
-                    <p className="text-xs text-slate-500">Perubahan akan memperbarui baris anggota dan seluruh referensi member_id di Spreadsheet.</p>
-                  </div>
-                  <button type="button" onClick={() => setMemberIdTarget(null)} className="p-2 rounded-xl hover:bg-slate-100 cursor-pointer"><X className="w-5 h-5" /></button>
-                </div>
-
-                <div className="grid gap-4">
-                  <label className="block">
-                    <span className="text-[10px] uppercase font-black text-slate-500">member_id</span>
-                    <input value={manualMemberId} onChange={(e) => setManualMemberId(e.target.value)} className="mt-1 w-full px-4 py-3 rounded-xl border border-slate-300 font-mono font-black text-sm uppercase focus:outline-hidden focus:ring-2 focus:ring-emerald-500" />
-                  </label>
-                  <label className="block">
-                    <span className="text-[10px] uppercase font-black text-slate-500">nomor_anggota</span>
-                    <input value={manualNomorAnggota} onChange={(e) => setManualNomorAnggota(e.target.value)} className="mt-1 w-full px-4 py-3 rounded-xl border border-slate-300 font-mono font-black text-sm uppercase focus:outline-hidden focus:ring-2 focus:ring-emerald-500" />
-                  </label>
-                </div>
-
-                <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                  <button type="button" onClick={generateMemberIdentifiers} className="flex-1 px-4 py-3 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 font-black text-xs flex items-center justify-center gap-2 cursor-pointer">
-                    <Hash className="w-4 h-4" /> Generate Otomatis
-                  </button>
-                  <button type="button" onClick={handleSaveMemberIdentifiers} disabled={isSavingMemberId} className="flex-1 px-4 py-3 rounded-xl bg-purple-900 hover:bg-purple-950 disabled:bg-slate-300 text-white font-black text-xs flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed">
-                    <Check className="w-4 h-4" /> {isSavingMemberId ? 'Menyimpan...' : 'Simpan Identitas'}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-    {/* SAVINGS TAB */}
+      {/* SAVINGS TAB */}
       {activeAdminTab === 'SAVINGS' && (
         <div className="space-y-6">
           {/* Form Pengaturan Besaran Simpanan Pokok & Wajib oleh Admin */}
@@ -1561,8 +1530,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <input
                     type="number"
                     min={0}
-                    step="any"
-                    inputMode="numeric"
+                    step={1000}
                     required
                     value={coopPokok}
                     onChange={(e) => setCoopPokok(Number(e.target.value))}
@@ -1581,8 +1549,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <input
                     type="number"
                     min={0}
-                    step="any"
-                    inputMode="numeric"
+                    step={1000}
                     required
                     value={coopPokokCicilan}
                     onChange={(e) => setCoopPokokCicilan(Number(e.target.value))}
@@ -1603,8 +1570,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <input
                     type="number"
                     min={0}
-                    step="any"
-                    inputMode="numeric"
+                    step={1000}
                     required
                     value={coopWajib}
                     onChange={(e) => setCoopWajib(Number(e.target.value))}
@@ -1619,16 +1585,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <input
                   type="text"
                   required
-                  value="Bank Mandiri"
-                  readOnly
-                  placeholder="Bank Mandiri"
+                  value={coopBank}
+                  onChange={(e) => setCoopBank(e.target.value)}
+                  placeholder="Bank Kaltimtara / BSI"
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900 mb-1"
                 />
                 <input
                   type="text"
                   required
-                  value="1490030302105"
-                  readOnly
+                  value={coopRek}
+                  onChange={(e) => setCoopRek(e.target.value)}
                   placeholder="Nomor Rekening"
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl font-mono text-xs font-bold text-slate-900"
                 />
@@ -1639,8 +1605,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <input
                   type="text"
                   required
-                  value="Koperasi Berau Melangkah Bersama"
-                  readOnly
+                  value={coopAtasNama}
+                  onChange={(e) => setCoopAtasNama(e.target.value)}
                   placeholder="Koperasi Berau Melangkah Bersama"
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900 mb-1"
                 />
@@ -1660,7 +1626,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="text"
                     value={coopCatatan}
                     onChange={(e) => setCoopCatatan(e.target.value)}
-                    placeholder="Contoh: Simpanan Pokok dapat dicicil sesuai nominal yang ditetapkan admin..."
+                    placeholder="Contoh: Simpanan Pokok dapat dicicil maksimal 5 kali..."
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
                   />
                 </div>
@@ -2049,6 +2015,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* PENGATURAN SISTEM: DATABASE & GOOGLE DRIVE (KHUSUS SUPER_ADMIN) */}
+      {activeAdminTab === 'SYSTEM_SETUP' && (
+        <AdminDatabaseDriveSetup
+          userRole={effectiveRole}
+          onOpenGoogleWorkspaceModal={onOpenGoogleWorkspaceModal}
+        />
       )}
 
       {/* CRUD MODALS */}

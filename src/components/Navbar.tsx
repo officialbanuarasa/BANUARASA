@@ -87,19 +87,21 @@ export const Navbar: React.FC<NavbarProps> = ({
         return 'Super Admin';
       case 'ADMIN_KOPERASI':
         return 'Admin Koperasi';
-      case 'ADMIN_EVENT':
-        return 'Admin Event';
+      case 'ADMIN_BANUARASA':
+        return 'Admin Banuarasa';
       case 'MEMBER':
-        return 'Anggota UMKM';
+        return 'Anggota Koperasi';
+      case 'TENANT':
+        return 'Tenant Pasar';
       case 'PUBLIC':
       default:
         return 'Tamu / Pengunjung';
     }
   };
 
-  const isAdmin = currentUser?.role === 'SUPER_ADMIN' || currentUser?.role === 'ADMIN_KOPERASI' || currentUser?.role === 'ADMIN_EVENT';
+  const isAdmin = currentUser?.role === 'SUPER_ADMIN' || currentUser?.role === 'ADMIN_KOPERASI' || currentUser?.role === 'ADMIN_BANUARASA';
   const isSuperAdmin = currentUser?.role === 'SUPER_ADMIN';
-  const isMember = currentUser?.role === 'MEMBER';
+  const isMember = currentUser?.role === 'MEMBER' || currentUser?.role === 'TENANT';
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 lg:px-8 py-2.5 transition-all shadow-xs">
@@ -143,7 +145,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             }`}
           >
             <Store className="w-3.5 h-3.5 text-emerald-600" />
-            <span className="hidden xl:inline">Stand</span>
+            <span className="hidden sm:inline">Beranda &</span> 64 Stand
           </button>
 
           {/* Member Area Link (Only when logged in as Member) */}
@@ -157,7 +159,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               <LayoutDashboard className="w-3.5 h-3.5 text-emerald-600" />
-              <span className="hidden xl:inline">Dashboard</span>
+              <span>Dashboard Saya</span>
             </button>
           )}
 
@@ -172,12 +174,12 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
-              <span className="hidden xl:inline">
+              <span>
                 {currentUser.role === 'SUPER_ADMIN'
-                  ? 'Admin'
-                  : currentUser.role === 'ADMIN_EVENT'
-                  ? 'Event'
-                  : 'Koperasi'}
+                  ? 'Super Admin'
+                  : currentUser.role === 'ADMIN_BANUARASA'
+                  ? 'Admin Banuarasa'
+                  : 'Admin Koperasi'}
               </span>
             </button>
           )}

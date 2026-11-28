@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { UserRole, Member, EventItem, EventRegistration, Product, Payment, AuthUser } from './types';
+import { UserRole, Member, EventItem, EventRegistration, Product, Payment, AuthUser, normalizeUserRole } from './types';
 import { storage } from './services/storage';
 import { googleWorkspaceSync } from './services/googleWorkspaceSync';
 import { BANUARASA_ASSETS, BARA_ASSETS } from './assets/baraAssets';
@@ -20,7 +20,6 @@ import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { BaraMascotWidget } from './components/BaraMascotWidget';
 import { SplashIntroModal } from './components/SplashIntroModal';
 import { BarcodeGeneratorModal } from './components/BarcodeGeneratorModal';
-import { PublicMemberProfile } from './components/PublicMemberProfile';
 import { BaraNoticeBoardModal } from './components/BaraNoticeBoardModal';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { UserCheck, ShieldCheck } from 'lucide-react';
@@ -81,7 +80,8 @@ export const App: React.FC = () => {
   const handleRefreshData = useCallback(async (isSilent = false) => {
     try {
       if (!isSilent) setIsRefreshing(true);
-      await storage.syncFromGoogleSheets();
+      await storage.syncWithServer();
+      await googleWorkspaceSync.fetchAllDataFromGas();
     } catch (err) {
       console.warn('Auto-refresh data error:', err);
     } finally {
@@ -110,16 +110,54 @@ export const App: React.FC = () => {
     return unsub;
   }, []);
 
-  // Sinkronisasi Google Spreadsheet hanya dilakukan oleh tindakan manual pengguna.
+  // Real-time synchronization: hydrate HttpOnly cookie session + fast polling (3s) + background GAS refresh (15s)
+  useEffect(() => {
+    // Hydrate authenticated user from backend HttpOnly cookie (never from localStorage)
+    storage.hydrateAuthSession();
+    // Initial sync
+    handleRefreshData(true);
+
+    // Fast 3s server sync for immediate updates across all phones & computers
+    const fastSyncTimer = setInterval(() => {
+      storage.syncWithServer();
+    }, 3000);
+
+    // Background 15s Google Apps Script sync
+    const gasSyncTimer = setInterval(() => {
+      googleWorkspaceSync.fetchAllDataFromGas();
+    }, 15000);
+
+    // Re-sync immediately when user switches tabs or wakes phone
+    const handleFocus = () => {
+      storage.syncWithServer();
+    };
+
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleFocus);
+
+    return () => {
+      clearInterval(fastSyncTimer);
+      clearInterval(gasSyncTimer);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleFocus);
+    };
+  }, [handleRefreshData]);
 
   const handleLoginSuccess = (user: AuthUser) => {
-    setCurrentUser(user);
-    setCurrentRole(user.role);
-    if (user.role === 'SUPER_ADMIN') {
+    const normalizedRole = normalizeUserRole(user.role);
+    const normalizedUser: AuthUser = { ...user, role: normalizedRole };
+    storage.setCurrentUser(normalizedUser);
+    setCurrentUser(normalizedUser);
+    setCurrentRole(normalizedRole);
+    if (
+      normalizedRole === 'SUPER_ADMIN' ||
+      normalizedRole === 'ADMIN_KOPERASI' ||
+      normalizedRole === 'ADMIN_BANUARASA'
+    ) {
       setActiveTab('admin-dashboard');
     } else {
-      if (user.member_id) {
-        const m = storage.getMemberById(user.member_id);
+      if (normalizedUser.member_id) {
+        const m = storage.getMemberById(normalizedUser.member_id);
         if (m) setCurrentMember(m);
       }
       setActiveTab('member-dashboard');
@@ -127,9 +165,12 @@ export const App: React.FC = () => {
   };
 
   const handleRegisterSuccess = (member: Member, user: AuthUser) => {
+    const normalizedRole = normalizeUserRole(user.role);
+    const normalizedUser: AuthUser = { ...user, role: normalizedRole };
+    storage.setCurrentUser(normalizedUser);
     setCurrentMember(member);
-    setCurrentUser(user);
-    setCurrentRole('MEMBER');
+    setCurrentUser(normalizedUser);
+    setCurrentRole(normalizedRole);
     setActiveTab('member-dashboard');
   };
 
@@ -168,14 +209,6 @@ export const App: React.FC = () => {
     setIsSuperAdminResettingMember(!!isReset);
     setIsChangePasswordOpen(true);
   };
-
-  const publicParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-  const publicMemberId = publicParams?.get('id') || '';
-  const isPublicProfileView = publicParams?.get('view') === 'member-profile' && !!publicMemberId;
-
-  if (isPublicProfileView) {
-    return <PublicMemberProfile memberId={publicMemberId} />;
-  }
 
   return (
     <div className="min-h-screen bg-[#F1F5F9] text-slate-800 font-sans flex flex-col antialiased selection:bg-emerald-500 selection:text-white">
@@ -233,14 +266,38 @@ export const App: React.FC = () => {
           />
         )}
 
-        {/* MEMBER AREA (Role Protected) */}
+        {/* MEMBER / TENANT AREA (Role Protected) */}
         {(activeTab === 'member-dashboard' ||
           activeTab === 'member-events' ||
           activeTab === 'member-savings') && (
           <>
-            {currentUser && currentUser.role === 'MEMBER' && currentMember ? (
+            {currentUser && (currentUser.role === 'MEMBER' || currentUser.role === 'TENANT') ? (
               <MemberDashboard
-                member={currentMember}
+                member={
+                  currentMember || {
+                    member_id: currentUser.member_id || currentUser.id,
+                    nomor_anggota: currentUser.nomor_anggota || 'PENDING',
+                    nik: '',
+                    nama_lengkap: currentUser.name,
+                    tempat_lahir: 'Tanjung Redeb',
+                    tanggal_lahir: '1995-01-01',
+                    jenis_kelamin: 'L',
+                    alamat: 'Berau, Kalimantan Timur',
+                    nomor_hp: '',
+                    email: currentUser.email || currentUser.username,
+                    foto_profil_url: currentUser.foto_profil_url || '',
+                    nama_usaha: currentUser.nama_usaha || currentUser.name,
+                    deskripsi_usaha: '',
+                    kategori_usaha: 'Kuliner',
+                    alamat_usaha: 'Berau, Kalimantan Timur',
+                    status_keanggotaan: currentUser.is_cooperative_member ? 'ACTIVE' : 'PENDING',
+                    status_koperasi: currentUser.status_koperasi || 'BELUM_AKTIF',
+                    is_cooperative_member: Boolean(currentUser.is_cooperative_member),
+                    tanggal_bergabung: new Date().toISOString().split('T')[0],
+                    created_at: new Date().toISOString(),
+                    updated_at: new Date().toISOString(),
+                  }
+                }
                 onOpenStandMap={handleOpenStandMap}
                 onOpenPaymentModal={handleOpenPaymentModal}
                 onOpenDigitalCard={() => setIsDigitalCardOpen(true)}
@@ -285,9 +342,10 @@ export const App: React.FC = () => {
             {currentUser &&
             (currentUser.role === 'SUPER_ADMIN' ||
               currentUser.role === 'ADMIN_KOPERASI' ||
-              currentUser.role === 'ADMIN_EVENT') ? (
+              currentUser.role === 'ADMIN_BANUARASA') ? (
               <AdminDashboard
                 adminId={currentUser.id || 'ADM-SUPER'}
+                userRole={currentUser.role}
                 onOpenPaymentInspector={(p) => setInspectingPayment(p)}
                 onOpenQRScanner={() => setIsQRScannerOpen(true)}
                 onOpenStandMap={handleOpenStandMap}
@@ -335,7 +393,7 @@ export const App: React.FC = () => {
             </div>
           </div>
           <p className="text-[11px] text-slate-400 font-mono">
-            Ecosystem Koperasi + UMKM + Google Workspace Architecture • 64 Stand
+            Ecosystem Koperasi Berau Melangkah Bersama • 64 Stand Resmi Banuarasa
           </p>
         </div>
       </footer>
@@ -432,6 +490,10 @@ export const App: React.FC = () => {
             setIsAuthModalOpen(false);
             handleLoginSuccess(user);
           }}
+          onRegisterSuccess={(member, user) => {
+            setIsAuthModalOpen(false);
+            handleRegisterSuccess(member, user);
+          }}
           onOpenRegister={() => {
             setIsAuthModalOpen(false);
             setIsRegisterMemberOpen(true);
@@ -467,23 +529,9 @@ export const App: React.FC = () => {
         <RegisterMemberModal
           isOpen={isRegisterMemberOpen}
           onClose={() => setIsRegisterMemberOpen(false)}
-          onSuccess={(newM) => {
-            setCurrentMember(newM);
-            const authUser: AuthUser = {
-              id: newM.member_id,
-              username: newM.email,
-              name: newM.nama_lengkap,
-              role: 'MEMBER',
-              member_id: newM.member_id,
-              email: newM.email,
-              foto_profil_url: newM.foto_profil_url,
-              nomor_anggota: newM.nomor_anggota,
-              nama_usaha: newM.nama_usaha,
-            };
-            storage.setCurrentUser(authUser);
-            setCurrentUser(authUser);
-            setCurrentRole('MEMBER');
-            setActiveTab('member-dashboard');
+          onRequireOtpLogin={() => {
+            setAuthModalMode('MEMBER_LOGIN');
+            setIsAuthModalOpen(true);
           }}
         />
       )}

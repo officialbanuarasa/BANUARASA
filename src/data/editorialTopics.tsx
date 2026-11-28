@@ -271,34 +271,34 @@ export const EDITORIAL_TOPICS: Record<string, EditorialTopic> = {
     ),
   },
 
-  'google-cloud': {
-    id: 'google-cloud',
-    shortTitle: 'Google Cloud',
-    badge: 'Database Real-time',
-    iconName: 'Cloud',
+  'layanan-digital': {
+    id: 'layanan-digital',
+    shortTitle: 'Layanan Digital',
+    badge: 'Database Terpadu',
+    iconName: 'ShieldCheck',
     themeColor: 'teal',
-    summary: 'Sinkronisasi Google Sheets & Drive otomatis untuk transparansi data.',
-    fullTitle: 'Integrasi Google Workspace Cloud Hub',
-    actionLabel: 'Buka Hub Spreadsheet',
-    actionType: 'OPEN_GOOGLE',
+    summary: 'Pengelolaan data anggota, simpanan, dan alokasi 64 stand secara transparan.',
+    fullTitle: 'Pengelolaan Kelembagaan & Layanan Digital Terpadu Koperasi',
+    actionLabel: 'Akses Portal Anggota',
+    actionType: 'AUTH_LOGIN',
     content: (
       <div className="space-y-4 text-xs sm:text-sm text-slate-700 leading-relaxed">
         <p>
-          Aplikasi Banuarasa mengadopsi teknologi cloud terintegrasi langsung dengan ekosistem <strong>Google Workspace (Google Sheets & Google Drive)</strong> untuk memastikan seluruh data transaksi, keanggotaan, dan alokasi stand tersimpan secara transparan, aman, dan mudah diinspeksi oleh pengurus koperasi.
+          Koperasi Berau Melangkah Bersama mengadopsi sistem pencatatan digital terpadu untuk memastikan seluruh data keanggotaan, simpanan, dan reservasi 64 stand dikelola secara transparan, akurat, dan profesional.
         </p>
         <div className="bg-teal-50 border border-teal-200 rounded-2xl p-4 space-y-2 text-xs">
           <h5 className="font-black text-teal-950 flex items-center gap-1.5 text-sm">
-            <FileSpreadsheet className="w-4 h-4 text-teal-700" />
-            <span>Struktur Sinkronisasi Spreadsheet:</span>
+            <ShieldCheck className="w-4 h-4 text-teal-700" />
+            <span>Pilar Administrasi & Layanan:</span>
           </h5>
           <ul className="space-y-1 list-disc list-inside text-teal-900">
-            <li><strong>Sheet "Data_Anggota":</strong> Profil lengkap UMKM, NIK, No. WhatsApp, status simpanan pokok & wajib.</li>
-            <li><strong>Sheet "Alokasi_Stand":</strong> Daftar 64 nomor stand, nama penyewa, tanggal event, status bayar.</li>
-            <li><strong>Sheet "Keuangan_Koperasi":</strong> Catatan mutasi biaya sewa stand, kas koperasi, dan verifikasi bukti transfer.</li>
+            <li><strong>Data Anggota & UMKM:</strong> Pendataan profil, NIK, dan status keanggotaan resmi.</li>
+            <li><strong>Alokasi 64 Stand:</strong> Penjadwalan, lock mandiri, dan transparansi ketersediaan stand mingguan.</li>
+            <li><strong>Pencatatan Simpanan & Keuangan:</strong> Rekapitulasi simpanan pokok, wajib, dan mutasi kas secara berkala.</li>
           </ul>
         </div>
         <p className="text-xs text-slate-500">
-          Setiap ada pemesanan stand atau pendaftaran anggota baru, sistem secara otomatis memperbarui baris data pada Google Spreadsheet tanpa perlu input manual berulang kali.
+          Setiap anggota dapat memantau status keanggotaan dan KTA digital langsung melalui portal akun pribadi.
         </p>
       </div>
     ),

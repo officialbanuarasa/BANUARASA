@@ -15,18 +15,6 @@ import {
   MemberProductAd,
 } from '../types';
 
-export const SUPER_ADMIN_ACCOUNT = {
-  id: 'ADM-SUPER',
-  username: 'superadmin',
-  password: 'admin123',
-  email: 'admin@koperasiberau.id',
-  nama_lengkap: 'Super Admin Pengurus Koperasi',
-  role: 'SUPER_ADMIN' as const,
-  foto_profil_url: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=300&auto=format&fit=crop&q=80',
-};
-
-export const MEMBER_DEFAULT_PASSWORD = '123456';
-
 export const INITIAL_MEMBERS: Member[] = [
   {
     member_id: "MBR-0001",

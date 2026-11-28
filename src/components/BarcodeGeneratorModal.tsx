@@ -184,8 +184,8 @@ export const BarcodeGeneratorModal: React.FC<BarcodeGeneratorModalProps> = ({
                 onChange={(e) => setSelectedMemberId(e.target.value)}
                 className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden cursor-pointer"
               >
-                {filteredMembers.map((m) => (
-                  <option key={m.member_id} value={m.member_id}>
+                {filteredMembers.map((m, idx) => (
+                  <option key={`${m.member_id}-${idx}`} value={m.member_id}>
                     {m.member_id} - {m.nama_lengkap} ({m.nama_usaha})
                   </option>
                 ))}

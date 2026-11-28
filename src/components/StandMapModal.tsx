@@ -1,6 +1,12 @@
 import React, { useState, useMemo } from 'react';
 import { EventItem, EventRegistration, Stand, Member } from '../types';
-import { generateAll64Stands, getStandPrice } from '../services/standEngine';
+import {
+  TOTAL_STANDS_COUNT,
+  generateAll64Stands,
+  isStandOccupiedStatus,
+  isValidStandCode,
+  normalizeStandCode,
+} from '../services/standEngine';
 import { storage } from '../services/storage';
 import {
   X,
@@ -44,34 +50,33 @@ export const StandMapModal: React.FC<StandMapModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeZoneFilter, setActiveZoneFilter] = useState<'ALL' | 'A-J' | '1-43' | '44-54'>('ALL');
 
-  const allStands = useMemo(() => generateAll64Stands(), []);
+  const standConfig = storage.getStandConfig();
+  const allStands = useMemo(
+    () => generateAll64Stands(standConfig),
+    [standConfig.kategori_1_price, standConfig.kategori_2_price, standConfig.kategori_3_price]
+  );
   const registrations = storage.getRegistrations(event.event_id);
 
   if (!isOpen) return null;
 
-  // Map each stand with its current booking status
+  // Map each stand with its current booking status for this specific event
   const getStandStatus = (standCode: string) => {
-    const targetCode = String(standCode || '').trim().toUpperCase();
+    const targetCode = normalizeStandCode(standCode);
     const reg = registrations.find(
       (r) =>
-        String(r.stand_code || '').trim().toUpperCase() === targetCode &&
-        ['RESERVED', 'WAITING_PAYMENT', 'PAYMENT_VERIFICATION', 'CONFIRMED'].includes(
-          r.registration_status
-        )
+        normalizeStandCode(r.stand_code) === targetCode &&
+        isStandOccupiedStatus(r.registration_status)
     );
     if (!reg) return { status: 'AVAILABLE', registration: null };
     return { status: reg.registration_status, registration: reg };
   };
 
-  const filteredStands = allStands.filter((s) => {
-    if (activeZoneFilter === 'A-J') return s.stand_category === 'KATEGORI_1';
-    if (activeZoneFilter === '1-43') return s.stand_category === 'KATEGORI_2';
-    if (activeZoneFilter === '44-54') return s.stand_category === 'KATEGORI_3';
-    return true;
-  });
-
-  const availableCount = allStands.filter((s) => getStandStatus(s.stand_code).status === 'AVAILABLE').length;
-  const occupiedCount = 64 - availableCount;
+  const occupiedCount = new Set(
+    registrations
+      .filter((r) => isValidStandCode(r.stand_code) && isStandOccupiedStatus(r.registration_status))
+      .map((r) => normalizeStandCode(r.stand_code))
+  ).size;
+  const availableCount = Math.max(0, TOTAL_STANDS_COUNT - occupiedCount);
 
   const handleSelectStand = (stand: Stand) => {
     const { status, registration } = getStandStatus(stand.stand_code);
@@ -161,9 +166,15 @@ export const StandMapModal: React.FC<StandMapModalProps> = ({
                 className="appearance-none pl-8 pr-8 py-1.5 bg-white border border-slate-300 hover:border-emerald-500 rounded-xl text-xs font-bold text-slate-800 shadow-xs focus:ring-2 focus:ring-emerald-500 focus:outline-hidden cursor-pointer"
               >
                 <option value="ALL">Semua Stand (64 Stand)</option>
-                <option value="A-J">Kategori 1: Stand VIP (A - J) • Rp50.000</option>
-                <option value="1-43">Kategori 2: Stand Reguler (1 - 43) • Rp50.000</option>
-                <option value="44-54">Kategori 3: Stand Subsidi (44 - 54) • Rp35.000</option>
+                <option value="A-J">
+                  Kategori 1: Stand A - J (10) • Rp{standConfig.kategori_1_price.toLocaleString('id-ID')}
+                </option>
+                <option value="1-43">
+                  Kategori 2: Stand 1 - 43 (43) • Rp{standConfig.kategori_2_price.toLocaleString('id-ID')}
+                </option>
+                <option value="44-54">
+                  Kategori 3: Stand 44 - 54 (11) • Rp{standConfig.kategori_3_price.toLocaleString('id-ID')}
+                </option>
               </select>
               <span className="absolute right-2.5 text-slate-400 pointer-events-none">
                 <ChevronDown className="w-3.5 h-3.5" />
@@ -204,7 +215,7 @@ export const StandMapModal: React.FC<StandMapModalProps> = ({
             </div>
           )}
 
-          {/* Section 1: Category 1 (A-J) - Rp50.000 */}
+          {/* Section 1: Category 1 (A-J) */}
           {(activeZoneFilter === 'ALL' || activeZoneFilter === 'A-J') && (
             <div className="p-5 bg-slate-50/80 rounded-2xl border border-slate-200">
               <div className="flex items-center justify-between mb-3">
@@ -213,11 +224,11 @@ export const StandMapModal: React.FC<StandMapModalProps> = ({
                     Kategori 1
                   </span>
                   <h3 className="font-bold text-sm text-slate-800">
-                    Kategori 1 (A sampai J)
+                    Kategori 1 (A sampai J) • 10 Stand
                   </h3>
                 </div>
                 <span className="text-xs font-black text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
-                  Rp50.000 / Event
+                  Rp{standConfig.kategori_1_price.toLocaleString('id-ID')} / Event
                 </span>
               </div>
               <div className="grid grid-cols-5 sm:grid-cols-10 gap-2.5">
@@ -226,7 +237,6 @@ export const StandMapModal: React.FC<StandMapModalProps> = ({
                   .map((stand) => {
                     const { status } = getStandStatus(stand.stand_code);
                     const isSelected = selectedStand?.stand_code === stand.stand_code;
-                    const isAvailable = status === 'AVAILABLE';
 
                     let btnColor = 'bg-emerald-500 hover:bg-emerald-600 text-white border-emerald-600 shadow-xs';
                     if (status === 'WAITING_PAYMENT') btnColor = 'bg-amber-400 text-amber-950 border-amber-500 cursor-not-allowed opacity-90';
@@ -246,7 +256,11 @@ export const StandMapModal: React.FC<StandMapModalProps> = ({
                       >
                         <span className="text-lg font-black tracking-tight">{stand.stand_code}</span>
                         <span className="text-[9px] uppercase font-bold tracking-tighter opacity-90">
-                          {status === 'AVAILABLE' ? '50k' : status === 'CONFIRMED' ? 'TERISI' : status.slice(0, 7)}
+                          {status === 'AVAILABLE'
+                            ? `${Math.round(stand.participation_price / 1000)}k`
+                            : status === 'CONFIRMED'
+                            ? 'TERISI'
+                            : status.slice(0, 7)}
                         </span>
                       </button>
                     );
@@ -255,7 +269,7 @@ export const StandMapModal: React.FC<StandMapModalProps> = ({
             </div>
           )}
 
-          {/* Section 2: Category 2 (1-43) - Rp50.000 */}
+          {/* Section 2: Category 2 (1-43) */}
           {(activeZoneFilter === 'ALL' || activeZoneFilter === '1-43') && (
             <div className="p-5 bg-slate-50/80 rounded-2xl border border-slate-200">
               <div className="flex items-center justify-between mb-3">
@@ -264,14 +278,14 @@ export const StandMapModal: React.FC<StandMapModalProps> = ({
                     Kategori 2
                   </span>
                   <h3 className="font-bold text-sm text-slate-800">
-                    Kategori 2 (1 sampai 43)
+                    Kategori 2 (1 sampai 43) • 43 Stand
                   </h3>
                 </div>
                 <span className="text-xs font-black text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">
-                  Rp50.000 / Event
+                  Rp{standConfig.kategori_2_price.toLocaleString('id-ID')} / Event
                 </span>
               </div>
-              <div className="grid grid-cols-6 sm:grid-cols-11 md:grid-cols-12 gap-2">
+              <div className="grid grid-cols-5 sm:grid-cols-10 gap-2">
                 {allStands
                   .filter((s) => s.stand_category === 'KATEGORI_2')
                   .map((stand) => {
@@ -296,7 +310,11 @@ export const StandMapModal: React.FC<StandMapModalProps> = ({
                       >
                         <span className="text-sm font-black">{stand.stand_code}</span>
                         <span className="text-[8px] uppercase font-bold tracking-tighter opacity-90">
-                          {status === 'AVAILABLE' ? '50k' : status === 'CONFIRMED' ? 'ISI' : 'BOOK'}
+                          {status === 'AVAILABLE'
+                            ? `${Math.round(stand.participation_price / 1000)}k`
+                            : status === 'CONFIRMED'
+                            ? 'ISI'
+                            : 'BOOK'}
                         </span>
                       </button>
                     );
@@ -305,7 +323,7 @@ export const StandMapModal: React.FC<StandMapModalProps> = ({
             </div>
           )}
 
-          {/* Section 3: Category 3 (44-54) - Rp35.000 */}
+          {/* Section 3: Category 3 (44-54) */}
           {(activeZoneFilter === 'ALL' || activeZoneFilter === '44-54') && (
             <div className="p-5 bg-slate-50/80 rounded-2xl border border-slate-200">
               <div className="flex items-center justify-between mb-3">
@@ -314,14 +332,14 @@ export const StandMapModal: React.FC<StandMapModalProps> = ({
                     Kategori 3
                   </span>
                   <h3 className="font-bold text-sm text-slate-800">
-                    Kategori 3 (44 sampai 54)
+                    Kategori 3 (44 sampai 54) • 11 Stand
                   </h3>
                 </div>
                 <span className="text-xs font-black text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
-                  Rp35.000 / Event
+                  Rp{standConfig.kategori_3_price.toLocaleString('id-ID')} / Event
                 </span>
               </div>
-              <div className="grid grid-cols-6 sm:grid-cols-11 gap-2.5">
+              <div className="grid grid-cols-5 sm:grid-cols-11 gap-2.5">
                 {allStands
                   .filter((s) => s.stand_category === 'KATEGORI_3')
                   .map((stand) => {
@@ -346,7 +364,11 @@ export const StandMapModal: React.FC<StandMapModalProps> = ({
                       >
                         <span className="text-base font-black">{stand.stand_code}</span>
                         <span className="text-[8px] uppercase font-bold tracking-tighter opacity-90">
-                          {status === 'AVAILABLE' ? '35k' : status === 'CONFIRMED' ? 'ISI' : 'BOOK'}
+                          {status === 'AVAILABLE'
+                            ? `${Math.round(stand.participation_price / 1000)}k`
+                            : status === 'CONFIRMED'
+                            ? 'ISI'
+                            : 'BOOK'}
                         </span>
                       </button>
                     );

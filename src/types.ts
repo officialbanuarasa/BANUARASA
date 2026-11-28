@@ -1,4 +1,42 @@
-export type UserRole = 'SUPER_ADMIN' | 'ADMIN_KOPERASI' | 'ADMIN_EVENT' | 'MEMBER' | 'PUBLIC';
+export type UserRole =
+  | 'SUPER_ADMIN'
+  | 'ADMIN_KOPERASI'
+  | 'ADMIN_BANUARASA'
+  | 'MEMBER'
+  | 'TENANT'
+  | 'PUBLIC';
+export type Role = UserRole;
+
+export function normalizeUserRole(role?: string | null): UserRole {
+  const clean = String(role || '')
+    .trim()
+    .toUpperCase();
+  if (clean === 'ADMIN_EVENT') return 'ADMIN_BANUARASA';
+  if (
+    clean === 'SUPER_ADMIN' ||
+    clean === 'ADMIN_KOPERASI' ||
+    clean === 'ADMIN_BANUARASA' ||
+    clean === 'MEMBER' ||
+    clean === 'TENANT'
+  ) {
+    return clean;
+  }
+  return 'PUBLIC';
+}
+
+export interface AuthSession {
+  user: {
+    user_id: string;
+    member_id?: string;
+    tenant_id?: string;
+    username: string;
+    role: Role;
+    nama_lengkap: string;
+    is_cooperative_member?: boolean;
+    status_koperasi?: KoperasiStatus;
+    is_banuarasa_tenant?: boolean;
+  };
+}
 
 export type MembershipStatus = 'PENDING' | 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
 
@@ -17,10 +55,7 @@ export interface Member {
   nomor_hp: string;
   email: string;
   foto_profil_url: string;
-  kta_file_id?: string;
-  kta_file_url?: string;
-  barcode_value?: string;
-  qr_value?: string;
+  avatar_url?: string;
   nama_usaha: string;
   deskripsi_usaha: string;
   kategori_usaha: 'Kuliner' | 'Kriya' | 'Fashion' | 'Pertanian' | 'Jasa' | 'Lainnya';
@@ -98,9 +133,20 @@ export interface Stand {
   stand_id: string;
   stand_code: string; // A..J, 1..43, 44..54
   stand_category: StandCategory;
-  participation_price: number; // 50000 or 35000
+  participation_price: number; // Default: 50000 (A-J, 1-43) or 35000 (44-54)
   status: 'ACTIVE' | 'MAINTENANCE';
   zone_name: string;
+}
+
+export interface StandConfig {
+  kategori_1_price: number; // Stand A - J (10 lokasi), default 50000
+  kategori_2_price: number; // Stand 1 - 43 (43 lokasi), default 50000
+  kategori_3_price: number; // Stand 44 - 54 (11 lokasi), default 35000
+  kategori_1_label?: string;
+  kategori_2_label?: string;
+  kategori_3_label?: string;
+  updated_at: string;
+  updated_by?: string;
 }
 
 export type RegistrationStatus =
@@ -219,21 +265,6 @@ export interface MemberSavingsSummary {
   totalSimpanan: number;
 }
 
-export interface EventAttendance {
-  attendance_id: string;
-  event_id: string;
-  member_id: string;
-  registration_id?: string;
-  scan_code: string;
-  attendance_status: 'CHECKED_IN' | 'CHECKED_OUT';
-  check_in_time: string;
-  check_out_time?: string;
-  scanned_by?: string;
-  source: 'BARCODE' | 'QR' | 'MANUAL';
-  created_at: string;
-  updated_at: string;
-}
-
 export interface Announcement {
   announcement_id: string;
   title: string;
@@ -323,14 +354,20 @@ export interface AppNotification {
 
 export interface AuthUser {
   id: string;
+  user_id?: string;
   username: string;
   name: string;
   role: UserRole;
   member_id?: string;
+  tenant_id?: string;
   email?: string;
   foto_profil_url?: string;
   nomor_anggota?: string;
   nama_usaha?: string;
+  is_cooperative_member?: boolean;
+  status_koperasi?: KoperasiStatus;
+  is_banuarasa_tenant?: boolean;
+  tenant_status?: 'ACTIVE' | 'PENDING' | 'NONE';
 }
 
 export type MediaAssetCategory = 'LOGO' | 'BANNER_HERO' | 'BANNER_PROMO' | 'MASCOT' | 'SPONSOR' | 'OTHER';
@@ -399,37 +436,8 @@ export interface AppBrandingConfig {
 
 export type MemberCardTheme = 'LUXURY_SLATE' | 'EMERALD_GOLD' | 'ROYAL_PURPLE' | 'OCEAN_BLUE' | 'MINIMAL_LIGHT';
 
-export type MemberCardElementType = 'TEXT' | 'FIELD' | 'PHOTO' | 'LOGO' | 'QR' | 'BARCODE' | 'SHAPE';
-export type MemberCardSide = 'FRONT' | 'BACK';
-
-export interface MemberCardElement {
-  id: string;
-  side: MemberCardSide;
-  type: MemberCardElementType;
-  label: string;
-  content?: string;
-  field?: keyof Member | string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  fontFamily?: string;
-  fontSize?: number;
-  fontWeight?: number | string;
-  color?: string;
-  align?: 'left' | 'center' | 'right';
-  lineHeight?: number;
-  opacity?: number;
-  radius?: number;
-  rotation?: number;
-  visible: boolean;
-  url?: string;
-}
-
 export interface MemberCardDesignConfig {
   theme: MemberCardTheme;
-  widthMm?: number;
-  heightMm?: number;
   cardTitle: string;
   organizationName: string;
   marketName: string;
@@ -440,7 +448,6 @@ export interface MemberCardDesignConfig {
   authorizedOfficerNip?: string;
   showPhoto: boolean;
   showQrCode: boolean;
-  showBarcode?: boolean;
   showBusinessName: boolean;
   showCategory: boolean;
   showAddress: boolean;
@@ -449,11 +456,8 @@ export interface MemberCardDesignConfig {
   validityDurationYears: number;
   customLogoUrl?: string;
   customWatermarkUrl?: string;
-  frontBackgroundUrl?: string;
-  backBackgroundUrl?: string;
   disclaimerNotes: string;
   cardAccentColor?: string;
-  elements?: MemberCardElement[];
   updated_at: string;
   updated_by?: string;
 }

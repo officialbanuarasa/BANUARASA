@@ -2,6 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { Member, EventItem, EventRegistration, Product, SalesReport, Saving, MemberDocument, Payment } from '../types';
 import { storage } from '../services/storage';
 import {
+  TOTAL_STANDS_COUNT,
+  isStandOccupiedStatus,
+  isValidStandCode,
+  normalizeStandCode,
+} from '../services/standEngine';
+import {
   Calendar,
   Store,
   Wallet,
@@ -118,11 +124,19 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
   // Active registration for this event
   const currentEventRegistration = registrations.find((r) => r.event_id === activeEvent?.event_id);
 
-  // 64 Stand Calculation
-  const totalStands = 64;
-  const activeEventOccupiedCount = allRegistrations.filter(
-    (r) => r.event_id === activeEvent?.event_id && r.registration_status !== 'REJECTED'
-  ).length;
+  // 64 Stand Calculation (canonical 64 stands for active event)
+  const standConfig = storage.getStandConfig();
+  const totalStands = TOTAL_STANDS_COUNT;
+  const activeEventOccupiedCount = new Set(
+    allRegistrations
+      .filter(
+        (r) =>
+          r.event_id === activeEvent?.event_id &&
+          isValidStandCode(r.stand_code) &&
+          isStandOccupiedStatus(r.registration_status)
+      )
+      .map((r) => normalizeStandCode(r.stand_code))
+  ).size;
   const standsAvailableCount = Math.max(0, totalStands - activeEventOccupiedCount);
 
   // Handle Add Product
@@ -517,7 +531,7 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
                           Anda Belum Memilih Stand untuk Event Minggu Ini
                         </p>
                         <p className="text-xs text-slate-500 mt-0.5">
-                          Tersedia Kategori 1 (A s/d J: Rp50.000), Kategori 2 (1 s/d 43: Rp50.000), dan Kategori 3 (44 s/d 54: Rp35.000).
+                          Tersedia Kategori 1 (A s/d J: Rp{standConfig.kategori_1_price.toLocaleString('id-ID')}), Kategori 2 (1 s/d 43: Rp{standConfig.kategori_2_price.toLocaleString('id-ID')}), dan Kategori 3 (44 s/d 54: Rp{standConfig.kategori_3_price.toLocaleString('id-ID')}).
                         </p>
                       </div>
                     )}
