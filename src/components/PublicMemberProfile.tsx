@@ -13,7 +13,7 @@ export const PublicMemberProfile: React.FC<{ memberId: string }> = ({ memberId }
     (async () => {
       setLoading(true); setError('');
       const result = await callGoogleAppsScript('getMemberProfile', { member_id: memberId });
-      const data: any = result?.result ?? result?.data;
+      const data: any = (result as any)?.result ?? result?.data;
       if (cancelled) return;
       if (!result.success || !data?.member) {
         setError(data?.message || result.error || 'Profil anggota tidak ditemukan.');

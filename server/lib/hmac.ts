@@ -1,4 +1,5 @@
 import { generateOpaqueToken, hmacSha256Hex, safeEqualHex, sha256Hex } from './crypto';
+import { securityStore } from './persistentStore';
 
 export const HMAC_DEFAULT_SKEW_MS = 5 * 60 * 1000; // 5 minutes replay protection window
 
@@ -112,7 +113,8 @@ export function verifyGasRequest(params: {
     return { valid: false, reason: 'Nonce unik tidak valid.' };
   }
 
-  if (params.isNonceUsed && params.isNonceUsed(nonce)) {
+  const isNonceUsedFn = params.isNonceUsed ?? ((n: string) => securityStore.isHmacNonceUsed(n));
+  if (isNonceUsedFn(nonce)) {
     return { valid: false, reason: 'Nonce sudah pernah digunakan (replay attack ditolak).' };
   }
 
@@ -129,9 +131,8 @@ export function verifyGasRequest(params: {
     return { valid: false, reason: 'Signature HMAC-SHA256 tidak valid.' };
   }
 
-  if (params.markNonceUsed) {
-    params.markNonceUsed(nonce, maxSkewMs);
-  }
+  const markNonceUsedFn = params.markNonceUsed ?? ((n: string, ttl: number) => securityStore.markHmacNonceUsed(n, ttl));
+  markNonceUsedFn(nonce, maxSkewMs);
 
   return { valid: true };
 }

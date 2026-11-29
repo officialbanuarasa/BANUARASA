@@ -234,6 +234,36 @@ class GoogleWorkspaceSyncService {
     return { success: res.success, result: res.data, error: res.error };
   }
 
+  async uploadFile(
+    file: File | Blob,
+    category: GoogleDriveFile['category'] | string = 'DOKUMEN_LEGALITAS',
+    memberId?: string,
+    uploadedBy?: string
+  ): Promise<any> {
+    const base64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    const fileName = (file as File).name || `file_${Date.now()}`;
+    const result = await this.uploadFileToGoogleDriveDirect({
+      fileDataUriOrBase64: base64,
+      fileName,
+      category: category as GoogleDriveFile['category'],
+      uploadedBy: uploadedBy || memberId || 'SYSTEM',
+      memberId,
+    });
+    return {
+      success: true,
+      data: result,
+      result,
+      fileId: result.fileId,
+      driveUrl: result.driveUrl,
+      directImageUrl: result.directImageUrl,
+    };
+  }
+
   async uploadFileToGoogleDriveDirect(params: {
     fileDataUriOrBase64?: string;
     fileUrl?: string;

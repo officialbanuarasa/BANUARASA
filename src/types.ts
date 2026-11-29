@@ -435,6 +435,31 @@ export interface AppBrandingConfig {
 }
 
 export type MemberCardTheme = 'LUXURY_SLATE' | 'EMERALD_GOLD' | 'ROYAL_PURPLE' | 'OCEAN_BLUE' | 'MINIMAL_LIGHT';
+export type MemberCardSide = 'FRONT' | 'BACK';
+
+export interface MemberCardElement {
+  id: string;
+  side: MemberCardSide;
+  type: 'TEXT' | 'FIELD' | 'PHOTO' | 'QR' | 'BARCODE' | 'LOGO' | 'WATERMARK' | 'SHAPE';
+  label: string;
+  field?: string;
+  content?: string;
+  url?: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  radius?: number;
+  fontFamily?: string;
+  fontSize?: number;
+  fontWeight?: number;
+  color?: string;
+  align?: 'left' | 'center' | 'right';
+  lineHeight?: number;
+  visible?: boolean;
+  opacity?: number;
+  rotation?: number;
+}
 
 export interface MemberCardDesignConfig {
   theme: MemberCardTheme;
@@ -448,6 +473,7 @@ export interface MemberCardDesignConfig {
   authorizedOfficerNip?: string;
   showPhoto: boolean;
   showQrCode: boolean;
+  showBarcode?: boolean;
   showBusinessName: boolean;
   showCategory: boolean;
   showAddress: boolean;
@@ -458,6 +484,7 @@ export interface MemberCardDesignConfig {
   customWatermarkUrl?: string;
   disclaimerNotes: string;
   cardAccentColor?: string;
+  elements?: MemberCardElement[];
   updated_at: string;
   updated_by?: string;
 }

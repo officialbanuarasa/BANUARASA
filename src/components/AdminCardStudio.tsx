@@ -28,7 +28,7 @@ const SAMPLE_MEMBER: Member = {
   tanggal_bergabung: '2026-01-15',
   status_keanggotaan: 'ACTIVE',
   foto_profil_url: '',
-} as Member;
+} as unknown as Member;
 
 const fieldOptions = [
   ['member_id', 'Member ID'], ['nomor_anggota', 'Nomor Anggota'], ['nama_lengkap', 'Nama Lengkap'], ['nik', 'NIK'],

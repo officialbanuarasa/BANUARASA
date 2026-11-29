@@ -23,22 +23,31 @@ import { signGasRequest, verifyGasRequest } from './server/lib/hmac';
 import { hashOtp, hashSessionToken } from './server/lib/crypto';
 import { TOTAL_STANDS_COUNT, ALL_64_STAND_CODES } from './src/services/standEngine';
 
-// Vercel Serverless Function handlers
-import apiHealth from './api/health';
-import apiAuthCsrf from './api/auth/csrf';
-import apiAuthOtpRequest from './api/auth/otp-request';
-import apiAuthOtpVerify from './api/auth/otp-verify';
-import apiAuthMe from './api/auth/me';
-import apiAuthLogout from './api/auth/logout';
-import apiAuthRefresh from './api/auth/refresh';
-import apiMembersIndex from './api/members/index';
-import apiSavingsIndex from './api/savings/index';
-import apiTenantsIndex from './api/tenants/index';
-import apiMarketStands from './api/market/stands';
-import apiSalesIndex from './api/sales/index';
-import apiAdminAuditLogs from './api/admin/audit-logs';
-import apiWorkspaceSetup from './api/admin/workspace-setup/[action]';
-import apiPublicStands from './api/public/stands';
+// Vercel Serverless Function handler (Consolidated single entrypoint)
+import unifiedApiHandler from './api/[...path]';
+
+const createRouteInvoker = (defaultUrl: string) => async (req: any, res: any) => {
+  if (!req.url || req.url === '/api/test') {
+    req.url = defaultUrl;
+  }
+  return unifiedApiHandler(req, res);
+};
+
+const apiHealth = createRouteInvoker('/api/health');
+const apiAuthCsrf = createRouteInvoker('/api/auth/csrf');
+const apiAuthOtpRequest = createRouteInvoker('/api/auth/otp-request');
+const apiAuthOtpVerify = createRouteInvoker('/api/auth/otp-verify');
+const apiAuthMe = createRouteInvoker('/api/auth/me');
+const apiAuthLogout = createRouteInvoker('/api/auth/logout');
+const apiAuthRefresh = createRouteInvoker('/api/auth/refresh');
+const apiMembersIndex = createRouteInvoker('/api/members');
+const apiSavingsIndex = createRouteInvoker('/api/savings');
+const apiTenantsIndex = createRouteInvoker('/api/tenants');
+const apiMarketStands = createRouteInvoker('/api/market/stands');
+const apiSalesIndex = createRouteInvoker('/api/sales');
+const apiAdminAuditLogs = createRouteInvoker('/api/admin/audit-logs');
+const apiWorkspaceSetup = createRouteInvoker('/api/admin/workspace-setup');
+const apiPublicStands = createRouteInvoker('/api/public/stands');
 
 interface MockResult {
   statusCode: number;
@@ -531,6 +540,7 @@ async function main() {
 
   // [10] Logout -> session tidak bisa dipakai lagi + Session Rotation check
   await record(10, 'Logout merevokasi sesi & sesi lama tidak dapat dipakai kembali (401)', async () => {
+    securityStore.mutate((db) => { db.rateLimits = {}; });
     const creds = await loginViaOtp('officialbanuarasa@gmail.com', '10.10.1.10');
     const preMe = await invokeHandler(apiAuthMe, {
       method: 'GET',

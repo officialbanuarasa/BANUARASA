@@ -3423,6 +3423,29 @@ class StorageService {
     };
   }
 
+  async saveMemberMedia(memberId: string, photoFile: File): Promise<{ success: boolean; member?: Member; message?: string }> {
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = reject;
+        reader.readAsDataURL(photoFile);
+      });
+      const driveFile = await googleWorkspaceSync.uploadFileToGoogleDriveDirect({
+        fileName: photoFile.name || `Foto_Profil_${memberId}.jpg`,
+        fileDataUriOrBase64: base64,
+        category: 'FOTO_PROFIL',
+        uploadedBy: memberId,
+        memberId: memberId,
+      });
+      const photoUrl = driveFile.directImageUrl || driveFile.driveUrl || base64;
+      const res = this.updateMemberProfile(memberId, { foto_profil_url: photoUrl });
+      return { success: res.success, member: res.member, message: res.message };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Gagal mengunggah foto profil' };
+    }
+  }
+
   // --- Koperasi Configuration & Membership Obligations ---
   getKoperasiConfig(): KoperasiConfig {
     return this.getItem<KoperasiConfig>(STORAGE_KEYS.KOPERASI_CONFIG, DEFAULT_KOPERASI_CONFIG);

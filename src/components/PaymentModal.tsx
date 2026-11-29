@@ -134,7 +134,6 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
         amount: Number(amount) || 50000,
         payment_method: selectedMethod,
         proof_file_url: uploaded.directImageUrl || uploaded.driveUrl || '',
-        proof_file_id: uploaded.fileId || '',
         proof_file_name: proofFile.name,
       });
 

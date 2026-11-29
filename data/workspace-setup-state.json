@@ -778,6 +778,773 @@
           "rows": []
         }
       }
+    },
+    "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms": {
+      "spreadsheetId": "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms",
+      "spreadsheetName": "Google Spreadsheet (1BxiMVs0XR...)",
+      "accessible": true,
+      "sheets": {
+        "USERS": {
+          "sheetName": "USERS",
+          "headers": [
+            "user_id",
+            "username",
+            "email",
+            "password_hash",
+            "role",
+            "member_id",
+            "full_name",
+            "is_verified",
+            "status",
+            "last_login_at",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "USER_SESSIONS": {
+          "sheetName": "USER_SESSIONS",
+          "headers": [
+            "session_id",
+            "user_id",
+            "role",
+            "token_hash",
+            "ip_address",
+            "user_agent",
+            "expires_at",
+            "revoked_at",
+            "status",
+            "created_at",
+            "updated_at"
+          ],
+          "rows": []
+        },
+        "OTP_VERIFICATIONS": {
+          "sheetName": "OTP_VERIFICATIONS",
+          "headers": [
+            "otp_id",
+            "user_id",
+            "email",
+            "otp_hash",
+            "purpose",
+            "attempt_count",
+            "expires_at",
+            "verified_at",
+            "status",
+            "created_at",
+            "updated_at"
+          ],
+          "rows": []
+        },
+        "MEMBERS": {
+          "sheetName": "MEMBERS",
+          "headers": [
+            "member_id",
+            "nomor_anggota",
+            "user_id",
+            "nik",
+            "nama_lengkap",
+            "tempat_lahir",
+            "tanggal_lahir",
+            "jenis_kelamin",
+            "alamat",
+            "nomor_hp",
+            "whatsapp",
+            "email",
+            "tipe_keanggotaan",
+            "status_koperasi",
+            "is_cooperative_member",
+            "foto_profil_url",
+            "status",
+            "tanggal_bergabung",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "MEMBER_VERIFICATIONS": {
+          "sheetName": "MEMBER_VERIFICATIONS",
+          "headers": [
+            "verification_id",
+            "member_id",
+            "verification_type",
+            "verification_status",
+            "notes",
+            "verified_by",
+            "verified_at",
+            "status",
+            "created_at",
+            "updated_at"
+          ],
+          "rows": []
+        },
+        "BUSINESSES": {
+          "sheetName": "BUSINESSES",
+          "headers": [
+            "business_id",
+            "member_id",
+            "nama_usaha",
+            "kategori_usaha",
+            "deskripsi_usaha",
+            "alamat_usaha",
+            "instagram",
+            "whatsapp",
+            "logo_url",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "LEGALITIES": {
+          "sheetName": "LEGALITIES",
+          "headers": [
+            "legality_id",
+            "member_id",
+            "business_id",
+            "document_type",
+            "document_number",
+            "file_id",
+            "file_name",
+            "drive_file_id",
+            "drive_url",
+            "verification_status",
+            "verified_by",
+            "verified_at",
+            "rejection_reason",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "SAVINGS_TYPES": {
+          "sheetName": "SAVINGS_TYPES",
+          "headers": [
+            "savings_type_id",
+            "code",
+            "name",
+            "description",
+            "default_amount",
+            "installment_amount",
+            "is_mandatory",
+            "frequency",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "SAVINGS_ACCOUNTS": {
+          "sheetName": "SAVINGS_ACCOUNTS",
+          "headers": [
+            "savings_account_id",
+            "member_id",
+            "savings_type_id",
+            "total_balance",
+            "target_amount",
+            "paid_installments",
+            "last_payment_date",
+            "status",
+            "created_at",
+            "updated_at"
+          ],
+          "rows": []
+        },
+        "SAVINGS_TRANSACTIONS": {
+          "sheetName": "SAVINGS_TRANSACTIONS",
+          "headers": [
+            "savings_transaction_id",
+            "savings_account_id",
+            "member_id",
+            "savings_type_id",
+            "payment_id",
+            "period_month_year",
+            "transaction_type",
+            "amount",
+            "payment_date",
+            "notes",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "SAVINGS_SETTINGS": {
+          "sheetName": "SAVINGS_SETTINGS",
+          "headers": [
+            "settings_id",
+            "simpanan_pokok_nominal",
+            "simpanan_pokok_cicilan_nominal",
+            "simpanan_wajib_nominal",
+            "nama_koperasi",
+            "nama_bank",
+            "nomor_rekening",
+            "atas_nama_rekening",
+            "nomor_wa_konfirmasi",
+            "catatan_iuran",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "TENANTS": {
+          "sheetName": "TENANTS",
+          "headers": [
+            "tenant_id",
+            "member_id",
+            "business_id",
+            "tenant_code",
+            "tenant_name",
+            "category",
+            "contact_phone",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "TENANT_LOCATIONS": {
+          "sheetName": "TENANT_LOCATIONS",
+          "headers": [
+            "location_id",
+            "stand_code",
+            "stand_category",
+            "zone_name",
+            "default_tariff",
+            "display_order",
+            "status",
+            "created_at",
+            "updated_at"
+          ],
+          "rows": []
+        },
+        "TENANT_TARIFFS": {
+          "sheetName": "TENANT_TARIFFS",
+          "headers": [
+            "tariff_id",
+            "stand_category",
+            "label",
+            "stand_range",
+            "stand_count",
+            "amount",
+            "effective_from",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "MARKET_EVENTS": {
+          "sheetName": "MARKET_EVENTS",
+          "headers": [
+            "event_id",
+            "event_number",
+            "event_name",
+            "event_date",
+            "start_time",
+            "end_time",
+            "location",
+            "description",
+            "banner_file_id",
+            "banner_url",
+            "registration_open",
+            "registration_close",
+            "total_stands",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "TENANT_BOOKINGS": {
+          "sheetName": "TENANT_BOOKINGS",
+          "headers": [
+            "booking_id",
+            "event_id",
+            "member_id",
+            "tenant_id",
+            "stand_code",
+            "stand_category",
+            "stand_price",
+            "booking_date",
+            "booking_status",
+            "payment_status",
+            "payment_deadline",
+            "check_in_status",
+            "check_in_time",
+            "notes",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "TENANT_PAYMENTS": {
+          "sheetName": "TENANT_PAYMENTS",
+          "headers": [
+            "payment_id",
+            "booking_id",
+            "member_id",
+            "payment_type",
+            "amount",
+            "payment_method",
+            "payment_date",
+            "proof_file_id",
+            "proof_file_url",
+            "verification_status",
+            "verified_by",
+            "verified_at",
+            "rejection_reason",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "SALES_REPORTS": {
+          "sheetName": "SALES_REPORTS",
+          "headers": [
+            "sales_report_id",
+            "event_id",
+            "member_id",
+            "booking_id",
+            "total_transactions",
+            "total_items_sold",
+            "gross_sales",
+            "cost",
+            "net_profit",
+            "notes",
+            "report_status",
+            "submitted_at",
+            "verified_by",
+            "verified_at",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "SALES_ITEMS": {
+          "sheetName": "SALES_ITEMS",
+          "headers": [
+            "sales_item_id",
+            "sales_report_id",
+            "product_id",
+            "product_name",
+            "quantity",
+            "unit_price",
+            "subtotal",
+            "status",
+            "created_at",
+            "updated_at"
+          ],
+          "rows": []
+        },
+        "SALES_REPORT_REVISIONS": {
+          "sheetName": "SALES_REPORT_REVISIONS",
+          "headers": [
+            "revision_id",
+            "sales_report_id",
+            "revised_by",
+            "previous_gross_sales",
+            "new_gross_sales",
+            "reason",
+            "status",
+            "created_at",
+            "updated_at"
+          ],
+          "rows": []
+        },
+        "FILE_STORAGE": {
+          "sheetName": "FILE_STORAGE",
+          "headers": [
+            "file_id",
+            "drive_file_id",
+            "folder_key",
+            "drive_folder_id",
+            "file_name",
+            "mime_type",
+            "file_size",
+            "drive_url",
+            "direct_url",
+            "entity_type",
+            "entity_id",
+            "uploaded_by",
+            "status",
+            "created_at",
+            "updated_at"
+          ],
+          "rows": []
+        },
+        "PAYMENT_ATTACHMENTS": {
+          "sheetName": "PAYMENT_ATTACHMENTS",
+          "headers": [
+            "attachment_id",
+            "payment_id",
+            "file_id",
+            "drive_file_id",
+            "drive_url",
+            "mime_type",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "DOCUMENTATION": {
+          "sheetName": "DOCUMENTATION",
+          "headers": [
+            "documentation_id",
+            "event_id",
+            "title",
+            "year",
+            "category",
+            "caption",
+            "cover_file_id",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "DOCUMENTATION_FILES": {
+          "sheetName": "DOCUMENTATION_FILES",
+          "headers": [
+            "doc_file_id",
+            "documentation_id",
+            "file_id",
+            "drive_file_id",
+            "drive_url",
+            "caption",
+            "sort_order",
+            "status",
+            "created_at",
+            "updated_at"
+          ],
+          "rows": []
+        },
+        "WEBSITE_SETTINGS": {
+          "sheetName": "WEBSITE_SETTINGS",
+          "headers": [
+            "setting_id",
+            "setting_key",
+            "setting_value",
+            "organization_name",
+            "tagline",
+            "sub_tagline",
+            "logo_url",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "WEBSITE_SECTIONS": {
+          "sheetName": "WEBSITE_SECTIONS",
+          "headers": [
+            "section_id",
+            "page_slug",
+            "section_key",
+            "title",
+            "subtitle",
+            "content_json",
+            "sort_order",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "WEBSITE_MEDIA": {
+          "sheetName": "WEBSITE_MEDIA",
+          "headers": [
+            "media_id",
+            "category",
+            "title",
+            "source_type",
+            "media_url",
+            "drive_file_id",
+            "alt_text",
+            "sort_order",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "WEBSITE_NAVIGATION": {
+          "sheetName": "WEBSITE_NAVIGATION",
+          "headers": [
+            "nav_id",
+            "label",
+            "target_path",
+            "icon_name",
+            "parent_id",
+            "sort_order",
+            "required_role",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "WEBSITE_THEMES": {
+          "sheetName": "WEBSITE_THEMES",
+          "headers": [
+            "theme_id",
+            "theme_name",
+            "primary_color",
+            "secondary_color",
+            "accent_color",
+            "font_family",
+            "config_json",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "WEBSITE_PAGES": {
+          "sheetName": "WEBSITE_PAGES",
+          "headers": [
+            "page_id",
+            "slug",
+            "title",
+            "summary",
+            "body_content",
+            "template",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "WEBSITE_SEO": {
+          "sheetName": "WEBSITE_SEO",
+          "headers": [
+            "seo_id",
+            "page_id",
+            "meta_title",
+            "meta_description",
+            "og_image_url",
+            "keywords",
+            "canonical_url",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "NEWS": {
+          "sheetName": "NEWS",
+          "headers": [
+            "news_id",
+            "title",
+            "slug",
+            "summary",
+            "content",
+            "category",
+            "author",
+            "cover_image_url",
+            "published_at",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "ANNOUNCEMENTS": {
+          "sheetName": "ANNOUNCEMENTS",
+          "headers": [
+            "announcement_id",
+            "title",
+            "content",
+            "category",
+            "image_url",
+            "publish_date",
+            "expiration_date",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "CONTACT_SETTINGS": {
+          "sheetName": "CONTACT_SETTINGS",
+          "headers": [
+            "contact_id",
+            "office_name",
+            "address",
+            "phone",
+            "whatsapp",
+            "email",
+            "instagram_url",
+            "facebook_url",
+            "maps_url",
+            "operating_hours",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "CONTENT_REVISIONS": {
+          "sheetName": "CONTENT_REVISIONS",
+          "headers": [
+            "revision_id",
+            "entity_type",
+            "entity_id",
+            "snapshot_json",
+            "change_summary",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "AUDIT_LOGS": {
+          "sheetName": "AUDIT_LOGS",
+          "headers": [
+            "log_id",
+            "timestamp",
+            "user_id",
+            "user_role",
+            "action",
+            "module",
+            "reference_id",
+            "description",
+            "ip_address",
+            "user_agent",
+            "result",
+            "status",
+            "created_at",
+            "updated_at"
+          ],
+          "rows": []
+        },
+        "TRANSACTION_LOGS": {
+          "sheetName": "TRANSACTION_LOGS",
+          "headers": [
+            "tx_log_id",
+            "transaction_type",
+            "reference_id",
+            "member_id",
+            "amount",
+            "previous_status",
+            "new_status",
+            "notes",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        },
+        "NOTIFICATION_LOGS": {
+          "sheetName": "NOTIFICATION_LOGS",
+          "headers": [
+            "notification_id",
+            "recipient_user_id",
+            "channel",
+            "title",
+            "message",
+            "sent_at",
+            "delivery_status",
+            "error_message",
+            "status",
+            "created_at",
+            "updated_at"
+          ],
+          "rows": []
+        },
+        "BACKUP_LOGS": {
+          "sheetName": "BACKUP_LOGS",
+          "headers": [
+            "backup_id",
+            "backup_type",
+            "spreadsheet_id",
+            "drive_folder_id",
+            "drive_file_id",
+            "summary",
+            "executed_by",
+            "status",
+            "created_at",
+            "updated_at"
+          ],
+          "rows": [
+            {
+              "backup_id": "BKP-1795944321641",
+              "backup_type": "AUTOMATIC_WORKSPACE_INITIALIZATION",
+              "spreadsheet_id": "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms",
+              "drive_folder_id": "1AbCdEfGhIjKlMnOpQrStUvWxYz012345",
+              "drive_file_id": "DRV-BMB-1AbCdE",
+              "summary": "Init 41 sheets, 7 folders",
+              "executed_by": "officialbanuarasa@gmail.com",
+              "status": "SUCCESS",
+              "created_at": "2026-11-29T09:25:21.641Z",
+              "updated_at": "2026-11-29T09:25:21.641Z"
+            }
+          ]
+        },
+        "API_IDEMPOTENCY": {
+          "sheetName": "API_IDEMPOTENCY",
+          "headers": [
+            "idempotency_key",
+            "action",
+            "actor_id",
+            "request_hash",
+            "response_json",
+            "expires_at",
+            "status",
+            "created_at",
+            "updated_at"
+          ],
+          "rows": []
+        },
+        "SYSTEM_SETTINGS": {
+          "sheetName": "SYSTEM_SETTINGS",
+          "headers": [
+            "setting_key",
+            "setting_value",
+            "category",
+            "description",
+            "is_sensitive",
+            "status",
+            "created_at",
+            "updated_at",
+            "created_by"
+          ],
+          "rows": []
+        }
+      }
     }
   },
   "driveFolders": {
@@ -831,21 +1598,72 @@
           "accessLevel": "RESTRICTED"
         }
       }
+    },
+    "1AbCdEfGhIjKlMnOpQrStUvWxYz012345": {
+      "parentFolderId": "1AbCdEfGhIjKlMnOpQrStUvWxYz012345",
+      "parentFolderName": "Drive Folder (1AbCdEfGhI...)",
+      "accessible": true,
+      "permissionSummary": "Akses Terbatas (Privat - Hanya Editor Terdaftar)",
+      "rootContainerId": "DRV-BMB-1AbCdE",
+      "subfolders": {
+        "01_MEMBER_DOCUMENTS": {
+          "folderName": "01_MEMBER_DOCUMENTS",
+          "folderId": "DRV-01-XEC4RZ",
+          "sensitive": true,
+          "accessLevel": "RESTRICTED"
+        },
+        "02_SAVINGS_PROOFS": {
+          "folderName": "02_SAVINGS_PROOFS",
+          "folderId": "DRV-02-RQ74PO",
+          "sensitive": true,
+          "accessLevel": "RESTRICTED"
+        },
+        "03_BANUARASA_PAYMENTS": {
+          "folderName": "03_BANUARASA_PAYMENTS",
+          "folderId": "DRV-03-VAB0CF",
+          "sensitive": true,
+          "accessLevel": "RESTRICTED"
+        },
+        "04_SALES_DOCUMENTS": {
+          "folderName": "04_SALES_DOCUMENTS",
+          "folderId": "DRV-04-E83R98",
+          "sensitive": true,
+          "accessLevel": "RESTRICTED"
+        },
+        "05_DOCUMENTATION": {
+          "folderName": "05_DOCUMENTATION",
+          "folderId": "DRV-05-I2CB9P",
+          "sensitive": false,
+          "accessLevel": "RESTRICTED"
+        },
+        "06_WEBSITE_ASSETS": {
+          "folderName": "06_WEBSITE_ASSETS",
+          "folderId": "DRV-06-K0O1WK",
+          "sensitive": false,
+          "accessLevel": "RESTRICTED"
+        },
+        "07_SYSTEM_BACKUPS": {
+          "folderName": "07_SYSTEM_BACKUPS",
+          "folderId": "DRV-07-QO7YIT",
+          "sensitive": true,
+          "accessLevel": "RESTRICTED"
+        }
+      }
     }
   },
   "configRelations": {
-    "SPREADSHEET_ID": "1ahwiRQRMTqneZhfFbcLTYyuO4No_Y_rOC61ALPSq2KE",
-    "DRIVE_PARENT_FOLDER_ID": "1dwivnfJ6mIFFXwYjB__RBh5JLewwfZLN",
-    "MEMBER_DOCUMENTS_FOLDER_ID": "DRV-01-0JVJK0",
-    "SAVINGS_PROOFS_FOLDER_ID": "DRV-02-JRSZKV",
-    "BANUARASA_PAYMENTS_FOLDER_ID": "DRV-03-B81SD0",
-    "SALES_DOCUMENTS_FOLDER_ID": "DRV-04-R8SFG7",
-    "DOCUMENTATION_FOLDER_ID": "DRV-05-D38NSG",
-    "WEBSITE_ASSETS_FOLDER_ID": "DRV-06-8QQX03",
-    "SYSTEM_BACKUPS_FOLDER_ID": "DRV-07-3S05P2"
+    "SPREADSHEET_ID": "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms",
+    "DRIVE_PARENT_FOLDER_ID": "1AbCdEfGhIjKlMnOpQrStUvWxYz012345",
+    "MEMBER_DOCUMENTS_FOLDER_ID": "DRV-01-XEC4RZ",
+    "SAVINGS_PROOFS_FOLDER_ID": "DRV-02-RQ74PO",
+    "BANUARASA_PAYMENTS_FOLDER_ID": "DRV-03-VAB0CF",
+    "SALES_DOCUMENTS_FOLDER_ID": "DRV-04-E83R98",
+    "DOCUMENTATION_FOLDER_ID": "DRV-05-I2CB9P",
+    "WEBSITE_ASSETS_FOLDER_ID": "DRV-06-K0O1WK",
+    "SYSTEM_BACKUPS_FOLDER_ID": "DRV-07-QO7YIT"
   },
-  "lastSyncedAt": "2026-11-28T14:03:13.146Z",
-  "lastInitializedAt": "2026-11-28T14:03:13.146Z",
-  "lastBackupLogId": "BKP-1795874593146",
+  "lastSyncedAt": "2026-11-29T09:25:21.641Z",
+  "lastInitializedAt": "2026-11-29T09:25:21.641Z",
+  "lastBackupLogId": "BKP-1795944321641",
   "auditLogs": []
 }

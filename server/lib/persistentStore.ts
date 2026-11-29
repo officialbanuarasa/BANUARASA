@@ -104,11 +104,12 @@ function loadSecurityDbFromDisk(): ServerSecurityDb {
 
 function saveSecurityDbToDisk(db: ServerSecurityDb): void {
   try {
-    // Keep devOtpOutbox strictly capped and remove expired entries
+    // Keep devOtpOutbox for 15 minutes past expiry so simulated expired test tokens can be inspected
     const now = Date.now();
+    const outboxCutoff = now - 15 * 60 * 1000;
     db.hmacNonces = (db.hmacNonces || []).filter((n) => n.expiresAtMs > now).slice(-1000);
     db.devOtpOutbox = (db.devOtpOutbox || [])
-      .filter((item) => new Date(item.expiresAt).getTime() > now)
+      .filter((item) => new Date(item.expiresAt).getTime() > outboxCutoff)
       .slice(-50);
     db.auditLogs = (db.auditLogs || []).slice(0, 500);
     db.notificationLogs = (db.notificationLogs || []).slice(0, 200);
