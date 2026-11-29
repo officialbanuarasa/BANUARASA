@@ -761,10 +761,10 @@
       "updated_at": "2026-08-30T10:00:00Z"
     },
     {
-      "user_id": "USR-SUPER-4",
+      "user_id": "USR-E2E-ADMIN",
       "username": "officialbanuarasa@gmail.com",
       "email": "officialbanuarasa@gmail.com",
-      "full_name": "Super Admin Fase 4",
+      "full_name": "Super Admin E2E",
       "role": "SUPER_ADMIN",
       "is_cooperative_member": true,
       "status_koperasi": "AKTIF",
@@ -772,8 +772,8 @@
       "tenant_status": "NONE",
       "is_verified": true,
       "status": "ACTIVE",
-      "created_at": "2026-11-29T09:25:21.611Z",
-      "updated_at": "2026-11-29T09:25:21.615Z"
+      "created_at": "2026-11-29T09:51:12.333Z",
+      "updated_at": "2026-11-29T09:51:12.336Z"
     },
     {
       "user_id": "USR-ADM-KOP",
@@ -837,6 +837,21 @@
       "status": "ACTIVE",
       "created_at": "2026-11-29T08:37:10.877Z",
       "updated_at": "2026-11-29T08:37:10.887Z"
+    },
+    {
+      "user_id": "USR-MEMBER-E2E",
+      "username": "member.e2e@banuarasa.id",
+      "email": "member.e2e@banuarasa.id",
+      "full_name": "Member E2E",
+      "role": "MEMBER",
+      "is_cooperative_member": true,
+      "status_koperasi": "AKTIF",
+      "is_banuarasa_tenant": false,
+      "tenant_status": "NONE",
+      "is_verified": true,
+      "status": "ACTIVE",
+      "created_at": "2026-11-29T09:51:12.333Z",
+      "updated_at": "2026-11-29T09:51:12.365Z"
     }
   ],
   "sessions": [
@@ -861,6 +876,50 @@
       "expires_at": "2026-11-29T10:25:21.619Z",
       "created_at": "2026-11-29T09:25:21.611Z",
       "updated_at": "2026-11-29T09:25:21.611Z"
+    },
+    {
+      "session_id": "SES-E2E-ADMIN",
+      "user_id": "USR-E2E-ADMIN",
+      "token_hash": "11c422d077eee2ef0269142a2a4de11dbefa1a0fdf0109cc9176602690bf1c71",
+      "ip_address": "127.0.0.1",
+      "user_agent": "E2ETester",
+      "status": "ACTIVE",
+      "expires_at": "2026-11-29T10:50:56.536Z",
+      "created_at": "2026-11-29T09:50:56.526Z",
+      "updated_at": "2026-11-29T09:50:56.526Z"
+    },
+    {
+      "session_id": "SES-MEMBER-E2E",
+      "user_id": "USR-MEMBER-E2E",
+      "token_hash": "a54a831bc4df07465247a3f7eb17a7d0614ca921c2947771af4e3cce88c51152",
+      "ip_address": "127.0.0.1",
+      "user_agent": "TestAgent",
+      "status": "ACTIVE",
+      "expires_at": "2026-11-29T10:50:56.562Z",
+      "created_at": "2026-11-29T09:50:56.526Z",
+      "updated_at": "2026-11-29T09:50:56.526Z"
+    },
+    {
+      "session_id": "SES-E2E-ADMIN",
+      "user_id": "USR-E2E-ADMIN",
+      "token_hash": "be3516613f7ef8f5ea081caf03b7bf412848255ed71af8c98251ffaacea325ef",
+      "ip_address": "127.0.0.1",
+      "user_agent": "E2ETester",
+      "status": "ACTIVE",
+      "expires_at": "2026-11-29T10:51:12.339Z",
+      "created_at": "2026-11-29T09:51:12.333Z",
+      "updated_at": "2026-11-29T09:51:12.333Z"
+    },
+    {
+      "session_id": "SES-MEMBER-E2E",
+      "user_id": "USR-MEMBER-E2E",
+      "token_hash": "25785e2766a1dbb75f98787456e14cf03385e38fd78267c368bb83a2caa78f48",
+      "ip_address": "127.0.0.1",
+      "user_agent": "TestAgent",
+      "status": "ACTIVE",
+      "expires_at": "2026-11-29T10:51:12.367Z",
+      "created_at": "2026-11-29T09:51:12.333Z",
+      "updated_at": "2026-11-29T09:51:12.333Z"
     }
   ],
   "otpVerifications": [
@@ -907,6 +966,32 @@
     }
   ],
   "auditLogs": [
+    {
+      "user_id": "USR-MEMBER-E2E",
+      "user_role": "MEMBER",
+      "action": "RBAC_FORBIDDEN",
+      "module": "SECURITY",
+      "reference_id": "/api/admin/audit-logs",
+      "description": "Peran MEMBER mencoba mengakses endpoint khusus [SUPER_ADMIN]",
+      "ip_address": "127.0.0.1",
+      "user_agent": "",
+      "result": "BLOCKED",
+      "log_id": "LOG-MX1NSVZL-51AB8AFB",
+      "timestamp": "2026-11-29T09:51:12.369Z"
+    },
+    {
+      "user_id": "USR-MEMBER-E2E",
+      "user_role": "MEMBER",
+      "action": "RBAC_FORBIDDEN",
+      "module": "SECURITY",
+      "reference_id": "/api/admin/audit-logs",
+      "description": "Peran MEMBER mencoba mengakses endpoint khusus [SUPER_ADMIN]",
+      "ip_address": "127.0.0.1",
+      "user_agent": "",
+      "result": "BLOCKED",
+      "log_id": "LOG-MX1NSJSK-1F59B62E",
+      "timestamp": "2026-11-29T09:50:56.564Z"
+    },
     {
       "user_id": "USR-SUPER-4",
       "user_role": "SUPER_ADMIN",

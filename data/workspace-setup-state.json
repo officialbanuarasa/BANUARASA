@@ -1511,6 +1511,30 @@
               "status": "SUCCESS",
               "created_at": "2026-11-29T09:25:21.641Z",
               "updated_at": "2026-11-29T09:25:21.641Z"
+            },
+            {
+              "backup_id": "BKP-1795945856549",
+              "backup_type": "AUTOMATIC_WORKSPACE_INITIALIZATION",
+              "spreadsheet_id": "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms",
+              "drive_folder_id": "1AbCdEfGhIjKlMnOpQrStUvWxYz012345",
+              "drive_file_id": "DRV-BMB-1AbCdE",
+              "summary": "Init 0 sheets, 0 folders",
+              "executed_by": "officialbanuarasa@gmail.com",
+              "status": "SUCCESS",
+              "created_at": "2026-11-29T09:50:56.548Z",
+              "updated_at": "2026-11-29T09:50:56.548Z"
+            },
+            {
+              "backup_id": "BKP-1795945872356",
+              "backup_type": "AUTOMATIC_WORKSPACE_INITIALIZATION",
+              "spreadsheet_id": "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms",
+              "drive_folder_id": "1AbCdEfGhIjKlMnOpQrStUvWxYz012345",
+              "drive_file_id": "DRV-BMB-1AbCdE",
+              "summary": "Init 0 sheets, 0 folders",
+              "executed_by": "officialbanuarasa@gmail.com",
+              "status": "SUCCESS",
+              "created_at": "2026-11-29T09:51:12.352Z",
+              "updated_at": "2026-11-29T09:51:12.352Z"
             }
           ]
         },
@@ -1662,8 +1686,8 @@
     "WEBSITE_ASSETS_FOLDER_ID": "DRV-06-K0O1WK",
     "SYSTEM_BACKUPS_FOLDER_ID": "DRV-07-QO7YIT"
   },
-  "lastSyncedAt": "2026-11-29T09:25:21.641Z",
-  "lastInitializedAt": "2026-11-29T09:25:21.641Z",
-  "lastBackupLogId": "BKP-1795944321641",
+  "lastSyncedAt": "2026-11-29T09:51:12.352Z",
+  "lastInitializedAt": "2026-11-29T09:51:12.352Z",
+  "lastBackupLogId": "BKP-1795945872356",
   "auditLogs": []
 }
